@@ -33,6 +33,9 @@ internal class CarrierConfigHook(
     private val provisioning = ImsProvisioning.create(module)
     private val refreshNotifier = ConfigRefreshNotifier(::logError)
 
+    /** Subscriptions that already reported a successful override, to keep logcat readable. */
+    private val reportedReads = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
     /**
      * Installs the hook and returns its handle so a later hot reload can replace it.
      *
@@ -133,6 +136,14 @@ internal class CarrierConfigHook(
                 subId = subId,
                 version = settings.version,
             )
+            if (reportedReads.add(subId)) {
+                log(
+                    Log.INFO,
+                    "overrides applied to a config read for subId=$subId " +
+                        "(version=${settings.version}, features=${settings.enabled.size})",
+                    null,
+                )
+            }
         } catch (t: Throwable) {
             log(Log.WARN, "carrier config override failed for subId=$subId", t)
         }
@@ -162,13 +173,20 @@ internal class CarrierConfigHook(
         "<unavailable: ${t.message}>"
     }
 
+    /** Framework log plus logcat, so `adb logcat -s CarrierImsX` always shows the state. */
     private fun log(priority: Int, message: String, throwable: Throwable?) {
-        module.log(priority, TAG, message, throwable)
+        try {
+            module.log(priority, TAG, message, throwable)
+        } catch (_: Throwable) {
+        }
+        if (throwable == null) {
+            Log.println(priority, TAG, message)
+        } else {
+            Log.println(priority, TAG, "$message: $throwable")
+        }
     }
 
-    private fun logError(message: String, throwable: Throwable?) {
-        module.log(Log.WARN, TAG, message, throwable)
-    }
+    private fun logError(message: String, throwable: Throwable?) = log(Log.WARN, message, throwable)
 
     companion object {
         const val TAG = "CarrierImsX"

@@ -34,9 +34,8 @@ class CarrierImsModule : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName.orEmpty()
         val bound = RemoteConfig.bind(this)
-        log(
+        trace(
             Log.INFO,
-            TAG,
             "loaded into '$processName' via ${describeFramework()}" +
                 if (bound) ", remote preferences ready" else ", built-in defaults in use",
         )
@@ -52,7 +51,7 @@ class CarrierImsModule : XposedModule() {
      */
     override fun onPackageLoaded(param: PackageLoadedParam) {
         val packageName = param.packageName
-        log(Log.INFO, TAG, "package loaded: $packageName")
+        trace(Log.INFO, "package loaded: $packageName")
         val installed = when (packageName) {
             PHONE_PACKAGE -> CarrierConfigHook(this, processName).install(param.defaultClassLoader)
             NETWORK_STACK_PACKAGE, GMS_NETWORK_STACK_PACKAGE -> SettingsGlobalHook(this, processName).install()
@@ -65,16 +64,16 @@ class CarrierImsModule : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         val packageName = param.packageName
         if (packageName in hookedPackages) {
-            log(Log.INFO, TAG, "package ready: $packageName, hooks already installed")
+            trace(Log.INFO, "package ready: $packageName, hooks already installed")
             return
         }
         if (!installedPackages.add(packageName)) return
-        log(Log.WARN, TAG, "package ready: $packageName, installing hooks late")
+        trace(Log.WARN, "package ready: $packageName, installing hooks late")
         val installed = when (packageName) {
             PHONE_PACKAGE -> CarrierConfigHook(this, processName).install(param.classLoader)
             NETWORK_STACK_PACKAGE, GMS_NETWORK_STACK_PACKAGE -> SettingsGlobalHook(this, processName).install()
             else -> {
-                log(Log.INFO, TAG, "no hooks for $packageName")
+                trace(Log.INFO, "no hooks for $packageName")
                 return
             }
         }
@@ -83,7 +82,7 @@ class CarrierImsModule : XposedModule() {
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
         if (!installedPackages.add("system_server:" + processName)) return
-        log(Log.INFO, TAG, "system server starting in '$processName'")
+        trace(Log.INFO, "system server starting in '$processName'")
         SettingsGlobalHook(this, processName).install()
     }
 
@@ -96,12 +95,12 @@ class CarrierImsModule : XposedModule() {
      * their handles to [onHotReloaded] and we re-point them at the new code there.
      */
     override fun onHotReloading(param: HotReloadingParam): Boolean = try {
-        log(Log.INFO, TAG, "hot reload preparing in '$processName'")
+        trace(Log.INFO, "hot reload preparing in '$processName'")
         ImsProvisioning.shutdownAll()
         RemoteConfig.release()
         true
     } catch (t: Throwable) {
-        log(Log.ERROR, TAG, "hot reload rejected in '$processName'", t)
+        trace(Log.ERROR, "hot reload rejected in '$processName'", t)
         false
     }
 
@@ -126,12 +125,30 @@ class CarrierImsModule : XposedModule() {
             hookedPackages.add(GMS_NETWORK_STACK_PACKAGE)
             hookedPackages.add("system_server:" + processName)
         }
-        log(
+        trace(
             Log.INFO,
-            TAG,
             "hot reloaded into '$processName': refreshed $refreshed of ${handles.size} hook(s), " +
                 "remote preferences " + (if (bound) "rebuilt" else "unavailable"),
         )
+    }
+
+    /**
+     * Writes to the framework log and to logcat.
+     *
+     * `adb logcat -s CarrierImsX` is the only diagnostic a user can always run, while the
+     * framework log needs the manager UI (and is dropped when the log buffer wraps around),
+     * so both sinks are used.
+     */
+    private fun trace(priority: Int, message: String, throwable: Throwable? = null) {
+        try {
+            if (throwable == null) log(priority, TAG, message) else log(priority, TAG, message, throwable)
+        } catch (_: Throwable) {
+        }
+        if (throwable == null) {
+            Log.println(priority, TAG, message)
+        } else {
+            Log.println(priority, TAG, "$message: $throwable")
+        }
     }
 
     private fun describeFramework(): String = try {

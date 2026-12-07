@@ -36,9 +36,9 @@ internal class SettingsGlobalHook(
     fun install(): List<HookHandle> {
         val handles = targets(null).mapNotNull { (method, id) -> hookOne(method, id) }
         if (handles.isEmpty()) {
-            module.log(Log.WARN, CarrierImsModule.TAG, "no captive portal entry point hookable in $processName")
+            log(Log.WARN, "no captive portal entry point hookable in $processName")
         } else {
-            module.log(Log.INFO, CarrierImsModule.TAG, "captive portal hooks installed in $processName (${handles.size})")
+            log(Log.INFO, "captive portal hooks installed in $processName (${handles.size})")
         }
         return handles
     }
@@ -171,6 +171,15 @@ internal class SettingsGlobalHook(
         val settings = RemoteConfig.settings()
         if (!settings.isEnabled(dev.axonex.carrierims.settings.Feature.CAPTIVE_PORTAL)) return null
         return value
+    }
+
+    /** Framework log plus logcat, so `adb logcat -s CarrierImsX` always shows the state. */
+    private fun log(priority: Int, message: String, throwable: Throwable? = null) {
+        try {
+            if (throwable == null) module.log(priority, CarrierImsModule.TAG, message) else module.log(priority, CarrierImsModule.TAG, message, throwable)
+        } catch (_: Throwable) {
+        }
+        if (throwable == null) Log.println(priority, CarrierImsModule.TAG, message) else Log.println(priority, CarrierImsModule.TAG, "$message: $throwable")
     }
 
     private fun urlForKey(key: String): String? = when (key) {
