@@ -22,7 +22,6 @@ import dev.axonex.carrierims.settings.CarrierSettings
 import dev.axonex.carrierims.settings.NrThresholds
 import dev.axonex.carrierims.settings.SettingsStore
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -83,21 +82,18 @@ fun ThresholdsScreen(
                         onValueChange = { draft = draft.withValueAt(0, it) },
                         onFinished = { store.setThresholds(draft) },
                     )
-                    HorizontalDivider()
                     ThresholdSlider(
                         titleRes = R.string.threshold_moderate,
                         value = draft.moderate,
                         onValueChange = { draft = draft.withValueAt(1, it) },
                         onFinished = { store.setThresholds(draft) },
                     )
-                    HorizontalDivider()
                     ThresholdSlider(
                         titleRes = R.string.threshold_good,
                         value = draft.good,
                         onValueChange = { draft = draft.withValueAt(2, it) },
                         onFinished = { store.setThresholds(draft) },
                     )
-                    HorizontalDivider()
                     ThresholdSlider(
                         titleRes = R.string.threshold_great,
                         value = draft.great,
@@ -147,6 +143,6 @@ private fun ThresholdSlider(
         valueText = stringResource(R.string.dbm_value, value),
         valueRange = NrThresholds.MIN.toFloat()..NrThresholds.MAX.toFloat(),
         steps = (NrThresholds.MAX - NrThresholds.MIN) - 1,
-        insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
+        insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 10.dp),
     )
 }
