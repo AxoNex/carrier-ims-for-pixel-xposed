@@ -53,8 +53,23 @@ internal object DiagReporter {
     @Volatile
     private var hostPackage: String = ""
 
+    private val pendingGate = Any()
+
+    /** Events that happened before the owning package was known; flushed by [host]. */
+    private val pending: java.util.ArrayDeque<Pair<String, String>> = java.util.ArrayDeque()
+
+    private const val MAX_PENDING = 8
+
     fun host(packageName: String) {
         hostPackage = packageName
+        // `module-loaded` fires before the framework tells us which package owns this process.
+        // Those events were queued; deliver them now that the provider call can be authorised.
+        val queued = synchronized(pendingGate) {
+            val snapshot = pending.toList()
+            pending.clear()
+            snapshot
+        }
+        queued.forEach { (event, detail) -> report(event, detail) }
     }
 
     fun init(module: XposedInterface, process: String) {
@@ -66,6 +81,16 @@ internal object DiagReporter {
     fun report(event: String, detail: String = "") {
         val target = authority ?: return
         executor.execute {
+            if (hostPackage.isEmpty()) {
+                // Still unknown: queue instead of calling with the system context. A provider
+                // call made as package `android` (uid 1000) from uid 1001 is rejected by
+                // ActivityManager with "Given calling package android does not match caller's uid".
+                synchronized(pendingGate) {
+                    if (pending.size >= MAX_PENDING) pending.removeFirst()
+                    pending.addLast(event to detail)
+                }
+                return@execute
+            }
             val base = ContextHolder.obtain(null)
             if (base == null) {
                 // No Context means no provider call is possible in this process. Say so once a
@@ -73,9 +98,8 @@ internal object DiagReporter {
                 logFailure(null)
                 return@execute
             }
-            val host = hostPackage
             val context = try {
-                if (host.isEmpty()) base else base.createPackageContext(host, Context.CONTEXT_IGNORE_SECURITY)
+                base.createPackageContext(hostPackage, Context.CONTEXT_IGNORE_SECURITY)
             } catch (t: Throwable) {
                 logFailure(t)
                 return@execute
