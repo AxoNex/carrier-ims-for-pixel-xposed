@@ -103,6 +103,8 @@ $env:GRADLE_USER_HOME = "C:\path\to\gradle-home"   # 必须是绝对路径（可
 
 构建工具链：AGP 9.4.0 + Gradle 9.7.1 + JDK 21，`compileSdk = 37` 且 `compileSdkMinor = 2`——miuix 带入的 Compose 1.13 在 AAR metadata 里硬性要求 compileSdk 37.2，低于此值 `checkDebugAarMetadata` 会直接失败，因此不能用 AGP 8.x。
 
+每次改动都要同时提升 `app/build.gradle.kts` 里的 `versionCode` 与 `versionName`（前者 +1，后者末位 +1）再重新构建：管理器里加载的可能是旧包，版本号是判断"设备上跑的是不是我刚构建的那一版"的唯一依据。
+
 构建完成后应确认 Xposed 描述符确实进了 APK：
 
 ```powershell

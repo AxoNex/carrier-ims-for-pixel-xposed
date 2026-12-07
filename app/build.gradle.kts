@@ -38,8 +38,10 @@ android {
         applicationId = "dev.axonex.carrierims"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        // Bump both numbers with every change: installed builds are told apart by
+        // this pair, and a stale APK is what makes hook reports impossible to trust.
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {
