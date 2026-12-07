@@ -40,8 +40,8 @@ android {
         targetSdk = 37
         // Bump both numbers with every change: installed builds are told apart by
         // this pair, and a stale APK is what makes hook reports impossible to trust.
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
     }
 
     signingConfigs {

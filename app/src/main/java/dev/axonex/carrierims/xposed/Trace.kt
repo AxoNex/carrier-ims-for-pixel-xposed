@@ -36,31 +36,45 @@ internal object Trace {
         message: String,
         throwable: Throwable? = null,
     ) {
-        val tag = tagOf(module)
         val text = PREFIX + message
+        val target = module
+        if (target != null && isVector(target)) {
+            // Vector's own `log()` is one `Log.println`, and it prefixes the module package, so
+            // a single call already produces the captured line. Writing logcat as well would
+            // duplicate every message (that is exactly what the first build of this did).
+            try {
+                if (throwable == null) {
+                    target.log(priority, VECTOR_TAG, text)
+                } else {
+                    target.log(priority, VECTOR_TAG, text, throwable)
+                }
+                return
+            } catch (_: Throwable) {
+                // Fall through to the plain logcat write below.
+            }
+        }
         try {
             if (throwable == null) {
-                module?.log(priority, tag, text)
+                module?.log(priority, TAG, text)
             } else {
-                module?.log(priority, tag, text, throwable)
+                module?.log(priority, TAG, text, throwable)
             }
         } catch (_: Throwable) {
             // The framework log is best effort; logcat below must still run.
         }
         try {
             if (throwable == null) {
-                Log.println(priority, tag, text)
+                Log.println(priority, TAG, text)
             } else {
-                Log.println(priority, tag, "$text: $throwable")
+                Log.println(priority, TAG, "$text: $throwable")
             }
         } catch (_: Throwable) {
         }
     }
 
-    private fun tagOf(module: XposedInterface?): String = try {
-        val name = module?.frameworkName.orEmpty()
-        if (name.contains("Vector", ignoreCase = true)) VECTOR_TAG else TAG
+    private fun isVector(module: XposedInterface?): Boolean = try {
+        module?.frameworkName.orEmpty().contains("Vector", ignoreCase = true)
     } catch (_: Throwable) {
-        TAG
+        false
     }
 }

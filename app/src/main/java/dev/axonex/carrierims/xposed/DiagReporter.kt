@@ -39,6 +39,24 @@ internal object DiagReporter {
     @Volatile
     private var module: XposedInterface? = null
 
+    /**
+     * Package name of the app that actually owns this process (`com.android.phone`,
+     * `com.android.networkstack`, ...).
+     *
+     * Needed because `ContentProvider` acquisition is checked as "does this package belong to
+     * the calling uid". The injected process runs as the host's uid (1001 for the phone), while
+     * our own package belongs to the app uid, and the system context reports the package
+     * `android` (uid 1000). Only a context created for the *host* package satisfies
+     * `ActivityManager` -- otherwise the call dies with
+     * `SecurityException: Given calling package android does not match caller's uid 1001`.
+     */
+    @Volatile
+    private var hostPackage: String = ""
+
+    fun host(packageName: String) {
+        hostPackage = packageName
+    }
+
     fun init(module: XposedInterface, process: String) {
         this.module = module
         authority = DiagProvider.authorityFor(module.moduleApplicationInfo.packageName)
@@ -48,11 +66,18 @@ internal object DiagReporter {
     fun report(event: String, detail: String = "") {
         val target = authority ?: return
         executor.execute {
-            val context = ContextHolder.obtain(null)
-            if (context == null) {
+            val base = ContextHolder.obtain(null)
+            if (base == null) {
                 // No Context means no provider call is possible in this process. Say so once a
                 // minute, because the manager log is the only place a user can see it.
                 logFailure(null)
+                return@execute
+            }
+            val host = hostPackage
+            val context = try {
+                if (host.isEmpty()) base else base.createPackageContext(host, Context.CONTEXT_IGNORE_SECURITY)
+            } catch (t: Throwable) {
+                logFailure(t)
                 return@execute
             }
             val extras = Bundle().apply {

@@ -5,6 +5,7 @@ import dev.axonex.carrierims.settings.Feature
 import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Some carriers gate VoLTE behind a second layer: the IMS VoIMS opt-in flag has to be
@@ -23,7 +24,7 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
     private val inFlight: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     private val attempts = ConcurrentHashMap<Int, Int>()
 
-    private val executor = Executors.newSingleThreadExecutor { runnable ->
+    private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "carrier-ims-provisioning").apply { isDaemon = true }
     }
 
@@ -34,7 +35,7 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
     /** Stops the worker thread; required before a hot reload may retire this generation. */
     fun shutdown() {
         instances -= this
-        executor.shutdownNow()
+        scheduler.shutdownNow()
     }
 
     fun ensure(settings: CarrierSettings, subId: Int) {
@@ -42,24 +43,47 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
         if (!settings.anyEnabled(Feature.VOLTE, Feature.VOWIFI, Feature.UT)) return
         if (settled.contains(subId)) return
         if (!inFlight.add(subId)) return
-        executor.execute {
-            try {
-                writeVoImsOptIn(subId)
+        schedule(subId, FIRST_DELAY_MS)
+    }
+
+    private fun schedule(subId: Int, delayMs: Long) {
+        try {
+            scheduler.schedule({ attempt(subId) }, delayMs, TimeUnit.MILLISECONDS)
+        } catch (t: Throwable) {
+            inFlight.remove(subId)
+            log("VoIMS opt-in could not be scheduled for subId=$subId", t)
+        }
+    }
+
+    private fun attempt(subId: Int) {
+        try {
+            writeVoImsOptIn(subId)
+            settled.add(subId)
+            inFlight.remove(subId)
+            log("VoIMS opt-in enabled for subId=$subId", null)
+        } catch (t: Throwable) {
+            val attempt = attempts.merge(subId, 1) { previous, increment -> previous + increment } ?: 1
+            if (attempt >= MAX_ATTEMPTS) {
                 settled.add(subId)
-                log("VoIMS opt-in enabled for subId=$subId", null)
-            } catch (t: Throwable) {
-                val attempt = attempts.merge(subId, 1) { previous, increment -> previous + increment } ?: 1
-                if (attempt >= MAX_ATTEMPTS) {
-                    settled.add(subId)
-                    log("VoIMS opt-in gave up for subId=$subId after $attempt attempts", t)
-                } else {
-                    log("VoIMS opt-in attempt $attempt failed for subId=$subId", t)
-                }
-            } finally {
                 inFlight.remove(subId)
+                log("VoIMS opt-in gave up for subId=$subId after $attempt attempts", t)
+            } else {
+                if (attempt == 1) {
+                    // The value is applied asynchronously by the telephony service, so reading
+                    // it back in the same instant still returns -1. Waiting is the point of the
+                    // backoff -- retrying in a tight loop only produced ten identical failures.
+                    log(
+                        "VoIMS opt-in not visible yet for subId=$subId (applied asynchronously), retrying",
+                        null,
+                    )
+                }
+                schedule(subId, backoffMillis(attempt))
             }
         }
     }
+
+    private fun backoffMillis(attempt: Int): Long =
+        minOf(FIRST_DELAY_MS shl (attempt - 1), MAX_DELAY_MS)
 
     private fun writeVoImsOptIn(subId: Int) {
         val managerClass = Class.forName("android.telephony.ims.ProvisioningManager")
@@ -84,7 +108,11 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
     }
 
     companion object {
-        private const val MAX_ATTEMPTS = 10
+        private const val MAX_ATTEMPTS = 8
+
+        /** First verification delay; doubled on every attempt up to [MAX_DELAY_MS]. */
+        private const val FIRST_DELAY_MS = 400L
+        private const val MAX_DELAY_MS = 8_000L
 
         /** Every instance created by this generation, so a hot reload can stop them all. */
         private val instances: MutableSet<ImsProvisioning> =
