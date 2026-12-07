@@ -42,7 +42,13 @@ internal object DiagReporter {
     fun report(event: String, detail: String = "") {
         val target = authority ?: return
         executor.execute {
-            val context = ContextHolder.obtain(null) ?: return@execute
+            val context = ContextHolder.obtain(null)
+            if (context == null) {
+                // No Context means no provider call is possible in this process. Say so once a
+                // minute, because the manager log is the only place a user can see it.
+                logFailure(null)
+                return@execute
+            }
             val extras = Bundle().apply {
                 putLong(DiagProvider.EXTRA_TIME, System.currentTimeMillis())
                 putString(DiagProvider.EXTRA_EVENT, event)
@@ -54,12 +60,16 @@ internal object DiagReporter {
                 context.contentResolver.call(Uri.parse("content://$target"), DiagProvider.METHOD_EVENT, null, extras)
             } catch (t: Throwable) {
                 // Never let diagnostics break the hook path; log the failure at most once a minute.
-                val now = System.currentTimeMillis()
-                if (now - lastFailureLoggedAt > 60_000L) {
-                    lastFailureLoggedAt = now
-                    Log.w(CarrierImsModule.TAG, "diagnostics sink unavailable", t)
-                }
+                logFailure(t)
             }
         }
+    }
+
+    private fun logFailure(t: Throwable?) {
+        val now = System.currentTimeMillis()
+        if (now - lastFailureLoggedAt <= 60_000L) return
+        lastFailureLoggedAt = now
+        val message = "diagnostics sink unavailable for '$processName'"
+        if (t == null) Log.w(CarrierImsModule.TAG, "$message: no Context") else Log.w(CarrierImsModule.TAG, message, t)
     }
 }

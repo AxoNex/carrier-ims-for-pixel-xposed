@@ -31,6 +31,21 @@ class CarrierImsModule : XposedModule() {
     @Volatile
     private var processName: String = ""
 
+    /**
+     * Canary for the very first stage of the load: this runs when the framework instantiates the
+     * entry class, before any callback is dispatched.
+     *
+     * It deliberately touches nothing but logcat. When both the manager log and the diagnostics
+     * card are empty, the question is whether the class was ever created at all; this line
+     * answers exactly that and nothing else can.
+     */
+    init {
+        try {
+            Log.println(Log.INFO, TAG, "entry class instantiated, pid=${android.os.Process.myPid()}")
+        } catch (_: Throwable) {
+        }
+    }
+
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName.orEmpty()
         val bound = RemoteConfig.bind(this)
