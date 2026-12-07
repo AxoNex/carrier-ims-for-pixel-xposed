@@ -34,11 +34,22 @@ class CarrierImsModule : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName.orEmpty()
         val bound = RemoteConfig.bind(this)
+        // Everything below is written to the framework log (visible in the manager's log page)
+        // as well as to logcat, so the module can be diagnosed without a computer attached.
+        trace(Log.INFO, "loaded into '$processName' pid=${android.os.Process.myPid()} framework=${describeFramework()}")
         trace(
             Log.INFO,
-            "loaded into '$processName' via ${describeFramework()}" +
-                if (bound) ", remote preferences ready" else ", built-in defaults in use",
+            "framework properties=0x${java.lang.Long.toHexString(frameworkProperties)} " +
+                "remote preferences=" + if (bound) "ready" else "unsupported",
         )
+        if (bound) {
+            val settings = RemoteConfig.settings()
+            trace(
+                Log.INFO,
+                "settings v${settings.version}: " + settings.enabled.joinToString(",") { it.id } +
+                    " thresholds=" + settings.thresholds.format(),
+            )
+        }
     }
 
     /**

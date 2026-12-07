@@ -53,7 +53,7 @@ internal class CarrierConfigHook(
             return emptyList()
         }
         val handle = hookOne(method) ?: return emptyList()
-        log(Log.INFO, "hooked ${method.name}, framework=" + frameworkLabel(), null)
+        log(Log.INFO, "hooked ${method.toGenericString()}", null)
         return listOf(handle)
     }
 
