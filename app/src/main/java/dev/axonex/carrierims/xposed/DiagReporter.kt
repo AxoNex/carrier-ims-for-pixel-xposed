@@ -6,6 +6,7 @@ import android.os.Process
 import android.net.Uri
 import android.util.Log
 import dev.axonex.carrierims.diag.DiagProvider
+import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.Executors
 
 /**
@@ -34,8 +35,13 @@ internal object DiagReporter {
     @Volatile
     private var lastFailureLoggedAt: Long = 0L
 
-    fun init(modulePackageName: String, process: String) {
-        authority = DiagProvider.authorityFor(modulePackageName)
+    /** The module instance, only used to write failures where the manager can see them. */
+    @Volatile
+    private var module: XposedInterface? = null
+
+    fun init(module: XposedInterface, process: String) {
+        this.module = module
+        authority = DiagProvider.authorityFor(module.moduleApplicationInfo.packageName)
         processName = process
     }
 
@@ -70,6 +76,7 @@ internal object DiagReporter {
         if (now - lastFailureLoggedAt <= 60_000L) return
         lastFailureLoggedAt = now
         val message = "diagnostics sink unavailable for '$processName'"
-        if (t == null) Log.w(CarrierImsModule.TAG, "$message: no Context") else Log.w(CarrierImsModule.TAG, message, t)
+        Trace.emit(module, Log.WARN, if (t == null) "$message: no Context" else message, t)
     }
 }
+

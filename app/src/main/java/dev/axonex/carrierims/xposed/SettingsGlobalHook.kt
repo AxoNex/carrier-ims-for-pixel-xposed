@@ -63,7 +63,7 @@ internal class SettingsGlobalHook(
                 handle.replaceHook(this)
                 changed++
             } catch (t: Throwable) {
-                module.log(Log.WARN, CarrierImsModule.TAG, "cannot replace hook for ${executable.name}: $t")
+                log(Log.WARN, "cannot replace hook for ${executable.name}", t)
             }
         }
         if (layers.isEmpty()) return changed
@@ -144,7 +144,7 @@ internal class SettingsGlobalHook(
             .setId(id)
             .intercept(this)
     } catch (t: Throwable) {
-        module.log(Log.WARN, CarrierImsModule.TAG, "cannot hook $id: $t")
+        log(Log.WARN, "cannot hook $id", t)
         null
     }
 
@@ -173,13 +173,9 @@ internal class SettingsGlobalHook(
         return value
     }
 
-    /** Framework log plus logcat, so `adb logcat -s CarrierImsX` always shows the state. */
+    /** Framework log plus logcat, through [Trace] so a manager tag filter cannot hide it. */
     private fun log(priority: Int, message: String, throwable: Throwable? = null) {
-        try {
-            if (throwable == null) module.log(priority, CarrierImsModule.TAG, message) else module.log(priority, CarrierImsModule.TAG, message, throwable)
-        } catch (_: Throwable) {
-        }
-        if (throwable == null) Log.println(priority, CarrierImsModule.TAG, message) else Log.println(priority, CarrierImsModule.TAG, "$message: $throwable")
+        Trace.emit(module, priority, message, throwable)
     }
 
     private fun urlForKey(key: String): String? = when (key) {

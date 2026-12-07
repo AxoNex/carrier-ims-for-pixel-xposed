@@ -35,18 +35,18 @@ internal object RemoteConfig {
         if (prefs != null) return true
         val apiVersion = module.apiVersion
         if (apiVersion < XposedInterface.API_102) {
-            module.log(
+            Trace.emit(
+                module,
                 android.util.Log.WARN,
-                CarrierImsModule.TAG,
                 "framework API $apiVersion does not expose remote preferences (API 102 required)",
             )
             return false
         }
         val properties = module.frameworkProperties
         if (properties and XposedInterface.PROP_CAP_REMOTE == 0L) {
-            module.log(
+            Trace.emit(
+                module,
                 android.util.Log.WARN,
-                CarrierImsModule.TAG,
                 "framework does not report the remote preferences capability " +
                     "(properties=0x" + java.lang.Long.toHexString(properties) + ")",
             )
@@ -65,14 +65,14 @@ internal object RemoteConfig {
             } catch (t: Throwable) {
                 -1
             }
-            module.log(
+            Trace.emit(
+                module,
                 android.util.Log.INFO,
-                CarrierImsModule.TAG,
                 "remote preferences group '${Remote.GROUP}' bound ($entries entries)",
             )
             true
         } catch (t: Throwable) {
-            module.log(android.util.Log.WARN, CarrierImsModule.TAG, "remote preferences unavailable", t)
+            Trace.emit(module, android.util.Log.WARN, "remote preferences unavailable", t)
             false
         }
     }

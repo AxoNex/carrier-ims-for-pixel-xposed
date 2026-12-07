@@ -157,6 +157,16 @@ adb logcat -s CarrierImsX
 
 ## 诊断
 
+> **为什么模块自己打的日志在管理器里看不到**：管理器日志不是 logcat，而是框架自己的
+> `logcat` 尾读，且**按 tag 白名单过滤**。以 Vector 为例，`daemon/src/main/jni/logcat.cpp`
+> 只把 `VectorContext`、`VectorLegacyBridge`、`VectorModuleManager`、`XSharedPreferences`
+> 写进模块日志，verbose 文件再加 `Vector*`/`LSPosed*`/`LSPlant` 等前缀，其余 tag 一律丢弃。
+> 模块原先用 `CarrierImsX` 打日志，所以管理器与 `cli log cat` 里只剩框架自己的行。
+> 现在 `xposed/Trace.kt` 检测到框架是 Vector 时会改用 `VectorContext` 这个白名单 tag，
+> 并给正文加 `carrierims:` 前缀；`adb logcat` 里则可用 `adb logcat -s CarrierImsX`（框架不是
+> Vector 时的 tag）或直接 grep `carrierims:`。
+> 要看原始 logcat：`su -c "logcat -d | grep carrierims"`。
+
 管理器里能看到的日志只有模块生命周期那几行（`loaded into ...`、`package loaded ...`），
 真正关键的那条——「一份被覆写的配置交还给了调用方」——写不进管理器日志页，也不一定能在
 `adb logcat` 里读到。所以注入进程会把事件写进 App 自带的诊断通道（导出的

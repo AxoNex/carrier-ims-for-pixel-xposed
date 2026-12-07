@@ -40,16 +40,13 @@ class CarrierImsModule : XposedModule() {
      * answers exactly that and nothing else can.
      */
     init {
-        try {
-            Log.println(Log.INFO, TAG, "entry class instantiated, pid=${android.os.Process.myPid()}")
-        } catch (_: Throwable) {
-        }
+        Trace.emit(this, Log.INFO, "entry class instantiated, pid=${android.os.Process.myPid()}")
     }
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName.orEmpty()
         val bound = RemoteConfig.bind(this)
-        DiagReporter.init(getModuleApplicationInfo().packageName, processName)
+        DiagReporter.init(this, processName)
         DiagReporter.report("module-loaded", describeFramework())
         // Everything below is written to the framework log (visible in the manager's log page)
         // as well as to logcat, so the module can be diagnosed without a computer attached.
@@ -166,22 +163,11 @@ class CarrierImsModule : XposedModule() {
     }
 
     /**
-     * Writes to the framework log and to logcat.
-     *
-     * `adb logcat -s CarrierImsX` is the only diagnostic a user can always run, while the
-     * framework log needs the manager UI (and is dropped when the log buffer wraps around),
-     * so both sinks are used.
+     * Writes to the framework log and to logcat through [Trace], which also picks the tag a
+     * manager-side tag filter lets through (see [Trace] for the Vector case).
      */
     private fun trace(priority: Int, message: String, throwable: Throwable? = null) {
-        try {
-            if (throwable == null) log(priority, TAG, message) else log(priority, TAG, message, throwable)
-        } catch (_: Throwable) {
-        }
-        if (throwable == null) {
-            Log.println(priority, TAG, message)
-        } else {
-            Log.println(priority, TAG, "$message: $throwable")
-        }
+        Trace.emit(this, priority, message, throwable)
     }
 
     private fun describeFramework(): String = try {
@@ -191,7 +177,7 @@ class CarrierImsModule : XposedModule() {
     }
 
     companion object {
-        const val TAG = "CarrierImsX"
+        const val TAG = Trace.TAG
 
         const val PHONE_PACKAGE = "com.android.phone"
         const val NETWORK_STACK_PACKAGE = "com.android.networkstack"

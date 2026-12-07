@@ -43,8 +43,8 @@ internal class CarrierConfigHook(
      * objects, so the IMS stack already sees the overrides on its very first read.
      */
     fun install(loader: ClassLoader?): List<HookHandle> {
-        val method = funnelOf(loader) ?: run {
-            val loaderClass = loadLoaderClass(loader)
+        val loaderClass = loadLoaderClass(loader)
+        val method = funnelOf(loaderClass) ?: run {
             if (loaderClass == null) {
                 log(Log.ERROR, "carrier config loader is missing", null)
             } else {
@@ -52,6 +52,7 @@ internal class CarrierConfigHook(
             }
             return emptyList()
         }
+        log(Log.INFO, "loader surface: ${surface(loaderClass)}", null)
         val handle = hookOne(method) ?: return emptyList()
         log(Log.INFO, "hooked ${method.toGenericString()}", null)
         return listOf(handle)
@@ -76,7 +77,7 @@ internal class CarrierConfigHook(
             }
         }
         if (changed == 0) {
-            val method = funnelOf(loader)
+            val method = funnelOf(loadLoaderClass(loader))
             if (method != null && hookOne(method) != null) changed++
         }
         return changed
@@ -112,14 +113,28 @@ internal class CarrierConfigHook(
      * merges the default, carrier app, persistent override and runtime override bundles.
      * Hooking that one method keeps the surface minimal and independent of the callers.
      */
-    private fun funnelOf(loader: ClassLoader?): Method? {
-        val loaderClass = loadLoaderClass(loader) ?: return null
+    private fun funnelOf(loaderClass: Class<*>?): Method? {
         val declared = try {
-            loaderClass.declaredMethods.toList()
+            loaderClass?.declaredMethods?.toList()
         } catch (t: Throwable) {
-            return null
-        }
+            null
+        } ?: return null
         return declared.firstOrNull { isFunnel(it) }
+    }
+
+    /**
+     * Every method of the loader that hands a [PersistableBundle] back, as `name/arity`.
+     *
+     * Logged once per process: if a future Android renames the funnel or splits it in two,
+     * the module log shows the new surface instead of only "hook did not install".
+     */
+    private fun surface(loaderClass: Class<*>?): String = try {
+        val methods = loaderClass?.declaredMethods?.toList().orEmpty()
+        val readers = methods.filter { it.returnType == PersistableBundle::class.java }
+        "${methods.size} methods, ${readers.size} bundle readers: " +
+            readers.joinToString { "${it.name}/${it.parameterCount}" }
+    } catch (t: Throwable) {
+        "<unavailable: ${t.message}>"
     }
 
     override fun intercept(chain: XposedInterface.Chain): Any? {
@@ -177,17 +192,9 @@ internal class CarrierConfigHook(
         "<unavailable: ${t.message}>"
     }
 
-    /** Framework log plus logcat, so `adb logcat -s CarrierImsX` always shows the state. */
+    /** Framework log plus logcat, through [Trace] so a manager tag filter cannot hide it. */
     private fun log(priority: Int, message: String, throwable: Throwable?) {
-        try {
-            module.log(priority, TAG, message, throwable)
-        } catch (_: Throwable) {
-        }
-        if (throwable == null) {
-            Log.println(priority, TAG, message)
-        } else {
-            Log.println(priority, TAG, "$message: $throwable")
-        }
+        Trace.emit(module, priority, message, throwable)
     }
 
     private fun logError(message: String, throwable: Throwable?) = log(Log.WARN, message, throwable)

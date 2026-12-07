@@ -95,11 +95,7 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
         }
 
         fun create(module: XposedInterface): ImsProvisioning = ImsProvisioning { message, error ->
-            if (error == null) {
-                module.log(android.util.Log.INFO, TAG, message)
-            } else {
-                module.log(android.util.Log.WARN, TAG, message, error)
-            }
+            Trace.emit(module, if (error == null) android.util.Log.INFO else android.util.Log.WARN, message, error)
         }
 
         const val TAG = "CarrierImsX"
