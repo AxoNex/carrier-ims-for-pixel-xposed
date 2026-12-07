@@ -30,7 +30,9 @@ internal class CarrierConfigHook(
     private val processName: String,
 ) : XposedInterface.Hooker {
 
-    private val provisioning = ImsProvisioning.create(module)
+    private val provisioning = ImsProvisioning.create(module) { subId ->
+        ImsRestarter.onProvisioned(module, subId)
+    }
     private val refreshNotifier = ConfigRefreshNotifier(::logError)
 
     /** Subscriptions that already reported a successful override, to keep logcat readable. */

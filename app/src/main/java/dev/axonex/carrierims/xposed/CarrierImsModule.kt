@@ -1,6 +1,7 @@
 package dev.axonex.carrierims.xposed
 
 import android.util.Log
+import dev.axonex.carrierims.settings.CarrierSettings
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
 import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
@@ -45,7 +46,15 @@ class CarrierImsModule : XposedModule() {
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName.orEmpty()
-        val bound = RemoteConfig.bind(this)
+        // Only the phone process has an IMS stack to restart when an IMS-relevant switch
+        // flips; the network stack scopes have nothing to act on.
+        val onImsSettingsChanged: ((CarrierSettings, CarrierSettings) -> Unit)? =
+            if (processName == PHONE_PACKAGE) { _, _ ->
+                ImsRestarter.onImsSettingsChanged(this)
+            } else {
+                null
+            }
+        val bound = RemoteConfig.bind(this, onImsSettingsChanged)
         DiagReporter.init(this, processName)
         DiagReporter.report("module-loaded", describeFramework())
         // Everything below is written to the framework log (visible in the manager's log page)
@@ -132,6 +141,7 @@ class CarrierImsModule : XposedModule() {
     override fun onHotReloading(param: HotReloadingParam): Boolean = try {
         trace(Log.INFO, "hot reload preparing in '$processName'")
         ImsProvisioning.shutdownAll()
+        ImsRestarter.shutdownAll()
         RemoteConfig.release()
         true
     } catch (t: Throwable) {
@@ -149,7 +159,13 @@ class CarrierImsModule : XposedModule() {
      */
     override fun onHotReloaded(param: HotReloadedParam) {
         processName = param.processName.orEmpty()
-        val bound = RemoteConfig.bind(this)
+        val onImsSettingsChanged: ((CarrierSettings, CarrierSettings) -> Unit)? =
+            if (processName == PHONE_PACKAGE) { _, _ ->
+                ImsRestarter.onImsSettingsChanged(this)
+            } else {
+                null
+            }
+        val bound = RemoteConfig.bind(this, onImsSettingsChanged)
         val handles = param.oldHookHandles
         val loader = handles.firstOrNull()?.executable?.declaringClass?.classLoader
         var refreshed = CarrierConfigHook(this, processName).reconcile(handles, loader)

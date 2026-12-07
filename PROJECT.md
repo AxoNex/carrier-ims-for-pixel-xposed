@@ -143,14 +143,25 @@ adb logcat -s CarrierImsX
 
 | 改动内容 | 是否生效 | 说明 |
 | --- | --- | --- |
-| 只改开关 / 阈值 | 立即生效 | 配置走远程偏好设置，注入侧有 `OnSharedPreferenceChangeListener`，不需要重启 |
+| 只改开关 / 阈值 | 立即生效 | 配置走远程偏好设置，注入侧有 `OnSharedPreferenceChangeListener`；IMS 能力类开关（VoLTE/ViLTE/VoWiFi/VoNR/跨 SIM/UT）会额外触发一次 IMS 重启，见下 |
 | 改界面、文案、页面结构 | 重装 APK 即可 | 与注入侧无关，不碰任何已 hook 进程 |
 | 改 `xposed/` 下的 hook 代码 | 走热重载，无需重启 | 模块声明了 `autoHotReload=true`，新代码在目标进程里通过 `onHotReloaded` 接管旧 hook 句柄 |
+
+### IMS 注册的自动重启（kick）
+
+改配置只是让下一次读取返回新值，**不会**让 ImsStack 主动重新注册——它的状态机失败后只等外部触发源（IMS PDN 变化、SIM 开关、飞行模式、carrier config 变化）。`xposed/ImsRestarter.kt` 补上了这个触发：
+
+- **开机路径**：`ImsProvisioning` 成功写入 VoIMS opt-in 后 1.5 秒，对每个有卡的 slot kick 一次；
+- **设置路径**：远程偏好变化且翻转了 `Feature.affectsIms` 的开关时，防抖 2.5 秒后 kick 一次；
+- kick 优先反射调用 `ImsManager.updateImsServiceConfig(context, phoneId, true)`，该方法不存在或失败时退回 `ITelephony.resetIms(slot)`（与原项目磁贴同一入口）；
+- 全局限频 5 秒一次，失败只记 `ims-kick(...)` 日志与诊断事件，不重试、不断数据。
+
+日志里能看到的形态：`ims-kick(provisioning subId=4) phoneId=0: updateImsServiceConfig`。
 
 热重载由框架驱动，模块侧做了三件事：
 
 1. `module.prop` 里 `autoHotReload=true`（API 102 起支持），App 升级时框架自动触发，也可以用管理器的"重载"或 `XposedService.hotReloadModule(target, extras, callback)` 手动触发；
-2. 旧代码的 `onHotReloading` 返回 `true` 之前，会停掉模块自己的线程（IMS provisioning 的单线程执行器）并注销远程偏好设置的监听器 —— 框架约定：返回 `true` 就等于声明"这一代可以退场"，旧代码不能再持有线程、JNI 引用或系统对象里的模块回调；
+2. 旧代码的 `onHotReloading` 返回 `true` 之前，会停掉模块自己的线程（IMS provisioning 与 IMS restarter 的调度器）并注销远程偏好设置的监听器 —— 框架约定：返回 `true` 就等于声明"这一代可以退场"，旧代码不能再持有线程、JNI 引用或系统对象里的模块回调；
 3. 新代码的 `onHotReloaded` 拿到旧 hook 句柄列表（`getOldHookHandles()`），按 `executable.declaringClass` 分派给 `CarrierConfigHook` / `SettingsGlobalHook`，用 `HookHandle.replaceHook(...)` 原地替换成新逻辑；旧版本没 hook 到的入口点会补装，但**不会**把 hook 扩到本进程原来没管的类（避免热重载扩大作用域）。
 
 前提是框架本身支持 API 102 的热重载（本模块要求 API 102；上游 LSPosed 1.9.2 只到 API 100，需要用 Vector 2.2+ 一类实现）。如果框架不支持，退回重启设备，或只重启电话进程（`adb shell su -c 'stop phone; start phone'` 一类，取决于 ROM）。系统 OTA 更新后模块本身不受影响，只要 Xposed 框架仍能加载本 APK。

@@ -18,7 +18,10 @@ import java.util.concurrent.TimeUnit
  * being hard-coded, because those numbers are internal ABI. Success is confirmed by
  * reading the value back.
  */
-internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
+internal class ImsProvisioning(
+    private val log: (String, Throwable?) -> Unit,
+    private val onProvisioned: (Int) -> Unit = {},
+) {
 
     private val settled: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     private val inFlight: MutableSet<Int> = ConcurrentHashMap.newKeySet()
@@ -61,6 +64,13 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
             settled.add(subId)
             inFlight.remove(subId)
             log("VoIMS opt-in enabled for subId=$subId", null)
+            // The flag only matters if the IMS stack tries to register again after seeing it;
+            // the restarter asks it to do exactly that (see ImsRestarter).
+            try {
+                onProvisioned(subId)
+            } catch (t: Throwable) {
+                log("ims restart after provisioning failed for subId=$subId", t)
+            }
         } catch (t: Throwable) {
             val attempt = attempts.merge(subId, 1) { previous, increment -> previous + increment } ?: 1
             if (attempt >= MAX_ATTEMPTS) {
@@ -122,9 +132,15 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
             instances.toList().forEach { it.shutdown() }
         }
 
-        fun create(module: XposedInterface): ImsProvisioning = ImsProvisioning { message, error ->
-            Trace.emit(module, if (error == null) android.util.Log.INFO else android.util.Log.WARN, message, error)
-        }
+        fun create(
+            module: XposedInterface,
+            onProvisioned: (Int) -> Unit = {},
+        ): ImsProvisioning = ImsProvisioning(
+            log = { message, error ->
+                Trace.emit(module, if (error == null) android.util.Log.INFO else android.util.Log.WARN, message, error)
+            },
+            onProvisioned = onProvisioned,
+        )
 
         const val TAG = "CarrierImsX"
     }

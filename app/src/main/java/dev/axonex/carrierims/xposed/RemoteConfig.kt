@@ -30,8 +30,17 @@ internal object RemoteConfig {
     @Volatile
     private var cached: CarrierSettings? = null
 
-    /** Binds once per process; safe to call from every entry point. */
-    fun bind(module: XposedModule): Boolean {
+    /**
+     * Binds once per process; safe to call from every entry point.
+     *
+     * [onImsSettingsChanged] is invoked when the framework pushes a preferences change that
+     * flips an IMS-relevant switch; the caller uses it to make the IMS stack register again.
+     * The callback runs on the framework's listener thread and must only hand work off.
+     */
+    fun bind(
+        module: XposedModule,
+        onImsSettingsChanged: ((CarrierSettings, CarrierSettings) -> Unit)? = null,
+    ): Boolean {
         if (prefs != null) return true
         val apiVersion = module.apiVersion
         if (apiVersion < XposedInterface.API_102) {
@@ -55,7 +64,23 @@ internal object RemoteConfig {
         return try {
             val group = module.getRemotePreferences(Remote.GROUP)
             val changeListener =
-                SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> cached = null }
+                SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                    // The snapshot is invalidated either way; only a change the user can see
+                    // (the switch actually flipped) triggers an IMS restart.
+                    val previous = cached
+                    cached = null
+                    if (previous != null && onImsSettingsChanged != null) {
+                        try {
+                            val current = Remote.read(group)
+                            if (ImsRestarter.imsAffectingChanged(previous, current)) {
+                                onImsSettingsChanged(previous, current)
+                            }
+                        } catch (t: Throwable) {
+                            // A half-written bundle must not break the notification path; the
+                            // next carrier config read decodes it again and retries.
+                        }
+                    }
+                }
             group.registerOnSharedPreferenceChangeListener(changeListener)
             listener = changeListener
             prefs = group
