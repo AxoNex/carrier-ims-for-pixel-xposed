@@ -1,17 +1,18 @@
 package dev.axonex.carrierims.xposed
 
 import android.content.SharedPreferences
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedModule
 import dev.axonex.carrierims.settings.CarrierSettings
 import dev.axonex.carrierims.settings.Remote
+import io.github.libxposed.api.XposedInterface
+import io.github.libxposed.api.XposedModule
 
 /**
  * Read side of the remote preferences group inside the injected processes.
  *
  * The object returned by the framework is a live view: the daemon keeps it in sync with the
- * module app over binder, so every [settings] call observes the configuration the user has
- * selected, without polling and without a second process round trip.
+ * module app over binder. A listener invalidates the decoded snapshot whenever the framework
+ * pushes an update, so hot paths (carrier config is queried a lot) don't re-decode a bundle
+ * that did not change.
  */
 internal object RemoteConfig {
 
@@ -21,13 +22,18 @@ internal object RemoteConfig {
     @Volatile
     private var available: Boolean = false
 
+    @Volatile
+    private var cached: CarrierSettings? = null
+
     /** Binds once per process; safe to call from every entry point. */
     fun bind(module: XposedModule): Boolean {
         if (prefs != null) return true
         if (module.apiVersion < XposedInterface.API_102) return false
         if (module.frameworkProperties and XposedInterface.PROP_CAP_REMOTE == 0L) return false
         return try {
-            prefs = module.getRemotePreferences(Remote.GROUP)
+            val group = module.getRemotePreferences(Remote.GROUP)
+            group.registerOnSharedPreferenceChangeListener { _, _ -> cached = null }
+            prefs = group
             available = true
             true
         } catch (t: Throwable) {
@@ -39,5 +45,10 @@ internal object RemoteConfig {
     fun isAvailable(): Boolean = available
 
     /** Current configuration; built-in defaults while the framework has nothing stored yet. */
-    fun settings(): CarrierSettings = Remote.read(prefs)
+    fun settings(): CarrierSettings {
+        cached?.let { return it }
+        val value = Remote.read(prefs)
+        cached = value
+        return value
+    }
 }

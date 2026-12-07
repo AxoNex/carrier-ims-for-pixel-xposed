@@ -39,12 +39,12 @@ UI 进程（也是模块 APK）                 被注入进程
 1. 入口类 `dev.axonex.carrierims.xposed.CarrierImsModule` 由 `META-INF/xposed/java_init.list` 声明。
 2. `onPackageReady` 里按包名安装最小 hook 集合：
    - `com.android.phone`：`CarrierConfigLoader.getConfigForSubIdWithFeature` / `getConfigForSubId` / `getConfigSubsetForSubIdWithFeature`，优先级 `PRIORITY_HIGHEST`，异常模式 `PROTECTIVE`。
-   - `com.android.networkstack`（Pixel 上是 GMS 变体 `com.google.android.networkstack`）：`com.android.server.connectivity.NetworkMonitor$Dependencies.getSetting(Context, String, String)`、`Settings.Global.getString` / `getStringForUser`、`ConnectivitySettingsManager.getCaptivePortalHttpUrl`。AOSP 14–17 的探测 URL 就是在 NetworkStack 进程里由 `NetworkMonitor` 构造时经 `Dependencies.getSetting` 读出来的，system_server 只在外层 `ConnectivityManager.getCaptivePortalServerUrl()` 时读一次，所以网络验证修复只依赖 NetworkStack 的作用域。
+   - `com.android.networkstack`（Pixel 上是 GMS 变体 `com.google.android.networkstack`）：`com.android.server.connectivity.NetworkMonitor$Dependencies.getSetting(Context, String, String)`、`Settings.Global.getString` / `getStringForUser`、`ConnectivitySettingsManager.getCaptivePortalHttpUrl`。AOSP 14–17 的探测 URL 就是在 NetworkStack 进程里由 `NetworkMonitor` 构造时经 `Dependencies.getSetting` 读出来的，system_server 只在外层 `ConnectivityManager.getCaptivePortalServerUrl()` 时读一次；system_server 里也装同一套 hook 作为兜底（覆盖 legacy 调用与直接读 `Settings.Global` 的 OEM 分支）。
 3. `intercept` 中先 `proceed()` 拿到系统自己算好的 bundle，再按用户配置 `putAll` 覆写键。改动只发生在这份"每次调用新建"的合并结果上，不会写进 `CarrierConfigLoader` 的缓存，所以关掉开关后系统立刻恢复原值。
-4. 覆写值来自框架的远程偏好设置（见上方架构图）；`RemoteConfig` 在 `onModuleLoaded` 时绑定一次，之后由 `OnSharedPreferenceChangeListener` 增量更新，读取失败时沿用上一次的 `CarrierSettings`。
+4. 覆写值来自框架的远程偏好设置（见上方架构图）；`RemoteConfig` 在 `onModuleLoaded` 时绑定一次，并注册 `OnSharedPreferenceChangeListener` 让解码快照失效，读取失败时沿用内置默认值。
 5. 首屏状态卡通过 `XposedService` 的 `getFrameworkProperties()` / `getScope()` / `getRunningTargets()` 展示框架是否连上、作用域是否包含 `com.android.phone`、哪些进程已被注入，用来区分"没加载"和"没问题"。
-5. 部分运营商的第二层拦截在 `ProvisioningManager` 的 VoIMS opt-in 标志上，`ImsProvisioning` 会反射读取、写入并回读校验（按 subId 去重，最多 10 次尝试，由后续配置读取驱动重试）。
-6. 配置变化后通过 `notifyConfigChangedForSubId`（不可用时回退 `CARRIER_CONFIG_CHANGED` 广播）触发电话栈重新加载。
+6. 部分运营商的第二层拦截在 `ProvisioningManager` 的 VoIMS opt-in 标志上，`ImsProvisioning` 会反射读取、写入并回读校验（按 subId 去重，最多 10 次尝试，由后续配置读取驱动重试）。
+7. 配置变化后通过 `notifyConfigChangedForSubId`（不可用时回退 `CARRIER_CONFIG_CHANGED` 广播）触发电话栈重新加载。
 
 ## 功能与覆写键
 
@@ -81,11 +81,11 @@ UI 进程（也是模块 APK）                 被注入进程
 - miuix 组件 + `ThemeController`：Android 12+ 走 `MonetSystem`（跟随壁纸取色），更低版本回退到 miuix 默认配色。
 - 设置页遵循库自身的排版节奏：`SmallTitle` 分组标题、12dp 页边距、`Card` 16dp 圆角、行内 16dp padding、`HorizontalDivider` 0.75dp。
 - 阈值编辑页用 4 个 `SliderPreference`（-140 ~ -44 dBm，1 dBm 步进），松手才写盘；超出区间或破坏递增顺序时自动夹紧。
-- 首屏顶部状态卡展示框架名、版本、API、心跳进程，用于确认模块确实被加载（Xposed 未启用/作用域选错时框架不会报错）。
+- 首屏顶部状态卡展示框架名、版本、API、作用域与已注入进程，用于确认模块确实被加载（Xposed 未启用/作用域选错时框架不会报错）。
 
 ## 构建
 
-要求：JDK 21、Android SDK Platform 37（`platforms/android-37.0`）、build-tools 37.0.0。
+要求：JDK 21、Android SDK Platform 37.2（`android { compileSdk = 37; compileSdkMinor = 2 }` 会解析到 `platforms/android-37.2`）、build-tools 37.0.0。
 
 工具链固定为 **AGP 9.4.0 + Gradle 9.7.1**。原因是 miuix 0.9.5-rc05 依赖 Compose Multiplatform 1.13.0，后者依赖的 `androidx.compose.*:1.13.0` / `androidx.core:1.19.1` / `androidx.lifecycle:2.11.1` 在 AAR 元数据里写死了 `android-gradle-plugin >= 9.1.0`，AGP 8.x 会直接报 `checkDebugAarMetadata` 失败。AGP 9 起内建 Kotlin，不要再 apply `org.jetbrains.kotlin.android`（会与内置扩展重名），Kotlin 版本由 `org.jetbrains.kotlin.plugin.compose` 插件对齐。
 
