@@ -153,6 +153,24 @@ adb logcat -s CarrierImsX
 
 前提是框架本身支持 API 102 的热重载（本模块要求 API 102；上游 LSPosed 1.9.2 只到 API 100，需要用 Vector 2.2+ 一类实现）。如果框架不支持，退回重启设备，或只重启电话进程（`adb shell su -c 'stop phone; start phone'` 一类，取决于 ROM）。系统 OTA 更新后模块本身不受影响，只要 Xposed 框架仍能加载本 APK。
 
+## 诊断
+
+管理器里能看到的日志只有模块生命周期那几行（`loaded into ...`、`package loaded ...`），
+真正关键的那条——「一份被覆写的配置交还给了调用方」——写不进管理器日志页，也不一定能在
+`adb logcat` 里读到。所以注入进程会把事件写进 App 自带的诊断通道（导出的
+`${applicationId}.diag` provider），首页底部的「诊断」卡片实时显示最近 8 条：
+
+| 事件 | 含义 |
+| --- | --- |
+| `module-loaded` | 模块已注入该进程（附框架名/版本） |
+| `hooks-installed` | hook 安装成功（`com.android.phone: 1 hook(s)`） |
+| `hooks-installed-late` | 走了 `onPackageReady` 兜底，说明框架没有派发 `onPackageLoaded` |
+| `override-applied` | **关键**：一次配置读取被覆写并返回（附 subId 与设置版本号） |
+
+判读：能看到 `hooks-installed` 但始终没有 `override-applied`，说明 hook 装到了别处或目标进程
+没再读过配置；两者都有但通话仍不通，则问题在 carrier config 能力位之外（IMS 栈自身），需要
+继续向上接管。
+
 ## 目录结构
 
 ```

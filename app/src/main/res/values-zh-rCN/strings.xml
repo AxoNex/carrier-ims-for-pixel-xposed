@@ -66,5 +66,8 @@
     <string name="module_status_detail">%1$s %2$s · API %3$d</string>
     <string name="module_error">最近错误：%1$s</string>
     <string name="module_version">版本 %1$s</string>
+    <string name="section_diagnostics">诊断</string>
+    <string name="diag_empty">暂无记录。手机进程带模块重启后会自动出现。</string>
+    <string name="diag_clear">清空</string>
     <string name="apply_hint">设置会立即推送到通话栈；若仍在使用旧配置，可切换一次飞行模式</string>
 </resources>

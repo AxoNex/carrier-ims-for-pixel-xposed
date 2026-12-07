@@ -34,6 +34,8 @@ class CarrierImsModule : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName.orEmpty()
         val bound = RemoteConfig.bind(this)
+        DiagReporter.init(getModuleApplicationInfo().packageName, processName)
+        DiagReporter.report("module-loaded", describeFramework())
         // Everything below is written to the framework log (visible in the manager's log page)
         // as well as to logcat, so the module can be diagnosed without a computer attached.
         trace(Log.INFO, "loaded into '$processName' pid=${android.os.Process.myPid()} framework=${describeFramework()}")
@@ -62,12 +64,15 @@ class CarrierImsModule : XposedModule() {
      */
     override fun onPackageLoaded(param: PackageLoadedParam) {
         val packageName = param.packageName
+        // Resolve a Context before the app starts so diagnostics work from the first hook.
+        ContextHolder.obtain(null)
         trace(Log.INFO, "package loaded: $packageName")
         val installed = when (packageName) {
             PHONE_PACKAGE -> CarrierConfigHook(this, processName).install(param.defaultClassLoader)
             NETWORK_STACK_PACKAGE, GMS_NETWORK_STACK_PACKAGE -> SettingsGlobalHook(this, processName).install()
             else -> emptyList()
         }
+        DiagReporter.report("hooks-installed", "$packageName: ${installed.size} hook(s)")
         if (installed.isNotEmpty()) hookedPackages.add(packageName)
     }
 
@@ -88,11 +93,13 @@ class CarrierImsModule : XposedModule() {
                 return
             }
         }
+        DiagReporter.report("hooks-installed-late", "$packageName: ${installed.size} hook(s)")
         if (installed.isNotEmpty()) hookedPackages.add(packageName)
     }
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
         if (!installedPackages.add("system_server:" + processName)) return
+        ContextHolder.obtain(null)
         trace(Log.INFO, "system server starting in '$processName'")
         SettingsGlobalHook(this, processName).install()
     }

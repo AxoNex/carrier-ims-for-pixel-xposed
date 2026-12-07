@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -18,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.axonex.carrierims.BuildConfig
+import dev.axonex.carrierims.diag.DiagEvent
+import dev.axonex.carrierims.diag.DiagStore
 import dev.axonex.carrierims.R
 import dev.axonex.carrierims.settings.CarrierSettings
 import dev.axonex.carrierims.settings.Feature
@@ -30,6 +34,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -101,6 +106,9 @@ fun MainScreen(
                     FeatureRow(Feature.CAPTIVE_PORTAL, settings, store)
                 }
             }
+
+            item(key = "diag_header") { SmallTitle(stringResource(R.string.section_diagnostics)) }
+            item(key = "diag_card") { DiagnosticsCard() }
 
             item(key = "footer") {
                 Text(
@@ -221,4 +229,62 @@ private fun ScopeLine(framework: FrameworkState) {
         style = MiuixTheme.textStyles.body2,
         color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
     )
+}
+
+/**
+ * What the injected processes actually did. The manager log only shows module lifecycle
+ * events, so the decisive signal - "an overridden carrier config was handed back" - is
+ * recorded here through the app's own diagnostics provider.
+ */
+@Composable
+private fun DiagnosticsCard() {
+    val context = LocalContext.current
+    val diag = remember { DiagStore.get(context) }
+    val events by diag.events.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            diag.refresh()
+            delay(2_000)
+        }
+    }
+
+    Card(modifier = cardModifier(), insideMargin = PaddingValues(16.dp)) {
+        if (events.isEmpty()) {
+            Text(
+                text = stringResource(R.string.diag_empty),
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+            )
+        } else {
+            events.take(MAX_DIAG_ROWS).forEach { event ->
+                Text(
+                    text = formatEvent(event),
+                    modifier = Modifier.padding(vertical = 2.dp),
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainer,
+                )
+            }
+        }
+        TextButton(
+            text = stringResource(R.string.diag_clear),
+            onClick = { diag.clear() },
+        )
+    }
+}
+
+private const val MAX_DIAG_ROWS = 8
+
+private val diagTimeFormat = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+
+private fun formatEvent(event: DiagEvent): String = buildString {
+    append(diagTimeFormat.format(java.util.Date(event.time)))
+    append("  ")
+    append(if (event.process.isEmpty()) "?" else event.process)
+    append("  ")
+    append(event.event)
+    if (event.detail.isNotEmpty()) {
+        append("  ")
+        append(event.detail)
+    }
 }

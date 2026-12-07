@@ -143,6 +143,10 @@ internal class CarrierConfigHook(
                         "(version=${settings.version}, features=${settings.enabled.size})",
                     null,
                 )
+                DiagReporter.report(
+                    "override-applied",
+                    "subId=$subId version=${settings.version} features=${settings.enabled.size}",
+                )
             }
         } catch (t: Throwable) {
             log(Log.WARN, "carrier config override failed for subId=$subId", t)

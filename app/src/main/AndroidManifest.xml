@@ -24,6 +24,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Append-only diagnostics sink for the injected processes (see DiagProvider). -->
+        <provider
+            android:name=".diag.DiagProvider"
+            android:authorities="${applicationId}.diag"
+            android:exported="true" />
+
         <!-- The ${applicationId}.XposedService provider from io.github.libxposed:service
              is merged in by the library; it is how the Xposed manager delivers its binder. -->
     </application>
