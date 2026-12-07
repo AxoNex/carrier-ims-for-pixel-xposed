@@ -5,7 +5,6 @@ import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
-import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.lang.reflect.Executable
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -34,41 +33,38 @@ internal class CarrierConfigHook(
     private val provisioning = ImsProvisioning.create(module)
     private val refreshNotifier = ConfigRefreshNotifier(::logError)
 
-    /** Installs the hooks and returns their handles so a later hot reload can replace them. */
-    fun install(param: PackageReadyParam): List<HookHandle> {
-        val loaderClass = try {
-            Class.forName(LOADER_CLASS, false, param.classLoader)
-        } catch (t: Throwable) {
-            log(Log.ERROR, "carrier config loader is missing", t)
+    /**
+     * Installs the hook and returns its handle so a later hot reload can replace it.
+     *
+     * Called as early as `onPackageLoaded`, before `PhoneApp.onCreate()` builds the phone
+     * objects, so the IMS stack already sees the overrides on its very first read.
+     */
+    fun install(loader: ClassLoader?): List<HookHandle> {
+        val method = funnelOf(loader) ?: run {
+            val loaderClass = loadLoaderClass(loader)
+            if (loaderClass == null) {
+                log(Log.ERROR, "carrier config loader is missing", null)
+            } else {
+                log(Log.ERROR, "no carrier config funnel found; declared: ${describe(loaderClass)}", null)
+            }
             return emptyList()
         }
-        val handles = installOn(loaderClass)
-        if (handles.isEmpty()) {
-            log(Log.ERROR, "no carrier config entry points found; declared: ${describe(loaderClass)}", null)
-            return emptyList()
-        }
-        log(
-            Log.INFO,
-            "hooked ${handles.size} entry point(s): " + handles.joinToString { it.executable.name } +
-                ", framework=" + frameworkLabel(),
-            null,
-        )
-        return handles
+        val handle = hookOne(method) ?: return emptyList()
+        log(Log.INFO, "hooked ${method.name}, framework=" + frameworkLabel(), null)
+        return listOf(handle)
     }
 
     /**
      * Hot reload entry point: the framework already swapped the module code, the hooks this
      * process installed are still on the old hookers and are passed in as [oldHandles].
-     * Existing hook handles get the new hooker atomically; entry points the previous version
-     * did not know about are installed from scratch.
+     * The handle of the funnel is re-pointed at the new hooker; if this process somehow has
+     * none yet, the funnel is hooked from scratch.
      */
     fun reconcile(oldHandles: List<HookHandle>, loader: ClassLoader?): Int {
         var changed = 0
-        val covered = HashSet<Executable>()
         for (handle in oldHandles) {
             val executable = handle.executable
-            if (!isEntryPoint(executable)) continue
-            covered += executable
+            if (!isFunnel(executable)) continue
             try {
                 handle.replaceHook(this)
                 changed++
@@ -76,18 +72,12 @@ internal class CarrierConfigHook(
                 log(Log.ERROR, "cannot replace hook for ${executable.name}", t)
             }
         }
-        val loaderClass = loadLoaderClass(loader)
-        if (loaderClass != null && covered.isNotEmpty()) {
-            for (method in targetsOf(loaderClass)) {
-                if (method in covered) continue
-                if (hookOne(method) != null) changed++
-            }
+        if (changed == 0) {
+            val method = funnelOf(loader)
+            if (method != null && hookOne(method) != null) changed++
         }
         return changed
     }
-
-    private fun installOn(loaderClass: Class<*>): List<HookHandle> =
-        targetsOf(loaderClass).mapNotNull(::hookOne)
 
     private fun hookOne(method: Method): HookHandle? = try {
         module.hook(method)
@@ -100,9 +90,9 @@ internal class CarrierConfigHook(
         null
     }
 
-    private fun isEntryPoint(executable: Executable): Boolean =
+    private fun isFunnel(executable: Executable): Boolean =
         executable.declaringClass.name == LOADER_CLASS &&
-            executable.name in ENTRY_POINTS &&
+            executable.name == FUNNEL &&
             executable is Method &&
             !Modifier.isStatic(executable.modifiers) &&
             executable.returnType == PersistableBundle::class.java
@@ -113,20 +103,20 @@ internal class CarrierConfigHook(
         null
     }
 
-    private fun targetsOf(loaderClass: Class<*>): List<Method> {
+    /**
+     * The single method every carrier config read ends up in: `getConfigForSubId` and
+     * `getConfigSubsetForSubIdWithFeature` both call `getConfigForSubIdWithFeature`, which
+     * merges the default, carrier app, persistent override and runtime override bundles.
+     * Hooking that one method keeps the surface minimal and independent of the callers.
+     */
+    private fun funnelOf(loader: ClassLoader?): Method? {
+        val loaderClass = loadLoaderClass(loader) ?: return null
         val declared = try {
             loaderClass.declaredMethods.toList()
         } catch (t: Throwable) {
-            emptyList()
+            return null
         }
-        val candidates = (declared + loaderClass.methods.toList()).distinct()
-        return ENTRY_POINTS.mapNotNull { name ->
-            candidates.firstOrNull { method ->
-                method.name == name &&
-                    !Modifier.isStatic(method.modifiers) &&
-                    method.returnType == PersistableBundle::class.java
-            }
-        }
+        return declared.firstOrNull { isFunnel(it) }
     }
 
     override fun intercept(chain: XposedInterface.Chain): Any? {
@@ -186,15 +176,10 @@ internal class CarrierConfigHook(
         const val LOADER_CLASS = "com.android.phone.CarrierConfigLoader"
 
         /**
-         * The three public binder entry points. `getConfigForSubId` and
-         * `getConfigSubsetForSubIdWithFeature` delegate to the `...WithFeature` call, and
-         * the subset variant filters keys afterwards, so all three are patched: applying
-         * the overrides twice is idempotent, applying them only once is not always enough.
+         * The one method every read funnels through. Keeping the surface at a single
+         * method makes the override independent of which binder entry point a caller
+         * happens to use and of entry points added or removed by future releases.
          */
-        private val ENTRY_POINTS = listOf(
-            "getConfigForSubIdWithFeature",
-            "getConfigForSubId",
-            "getConfigSubsetForSubIdWithFeature",
-        )
+        private const val FUNNEL = "getConfigForSubIdWithFeature"
     }
 }

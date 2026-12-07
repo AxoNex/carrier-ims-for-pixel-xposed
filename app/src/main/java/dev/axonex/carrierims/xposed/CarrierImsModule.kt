@@ -5,6 +5,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
 import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
+import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import java.util.concurrent.ConcurrentHashMap
@@ -22,6 +23,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class CarrierImsModule : XposedModule() {
 
+    /** Packages whose hooks are in place; guards the `onPackageReady` fallback. */
+    private val hookedPackages = ConcurrentHashMap.newKeySet<String>()
+
     private val installedPackages = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
@@ -38,15 +42,43 @@ class CarrierImsModule : XposedModule() {
         )
     }
 
+    /**
+     * Hooks are installed here, before the target app's `Application.onCreate()`.
+     *
+     * `com.android.phone` decides very early (inside `PhoneApp.onCreate()`) whether VoLTE /
+     * VoNR are enabled, and the IMS stack reads the carrier config once while starting. A
+     * hook installed in `onPackageReady` is too late for that first decision, which is why
+     * the framework may never register. `onPackageLoaded` runs before any app code.
+     */
+    override fun onPackageLoaded(param: PackageLoadedParam) {
+        val packageName = param.packageName
+        log(Log.INFO, TAG, "package loaded: $packageName")
+        val installed = when (packageName) {
+            PHONE_PACKAGE -> CarrierConfigHook(this, processName).install(param.defaultClassLoader)
+            NETWORK_STACK_PACKAGE, GMS_NETWORK_STACK_PACKAGE -> SettingsGlobalHook(this, processName).install()
+            else -> emptyList()
+        }
+        if (installed.isNotEmpty()) hookedPackages.add(packageName)
+    }
+
+    /** Fallback for frameworks where `onPackageLoaded` did not get the chance to run. */
     override fun onPackageReady(param: PackageReadyParam) {
         val packageName = param.packageName
-        if (!installedPackages.add(packageName)) return
-        log(Log.INFO, TAG, "package ready: $packageName")
-        when (packageName) {
-            PHONE_PACKAGE -> CarrierConfigHook(this, processName).install(param)
-            NETWORK_STACK_PACKAGE, GMS_NETWORK_STACK_PACKAGE -> SettingsGlobalHook(this, processName).install()
-            else -> log(Log.INFO, TAG, "no hooks for $packageName")
+        if (packageName in hookedPackages) {
+            log(Log.INFO, TAG, "package ready: $packageName, hooks already installed")
+            return
         }
+        if (!installedPackages.add(packageName)) return
+        log(Log.WARN, TAG, "package ready: $packageName, installing hooks late")
+        val installed = when (packageName) {
+            PHONE_PACKAGE -> CarrierConfigHook(this, processName).install(param.classLoader)
+            NETWORK_STACK_PACKAGE, GMS_NETWORK_STACK_PACKAGE -> SettingsGlobalHook(this, processName).install()
+            else -> {
+                log(Log.INFO, TAG, "no hooks for $packageName")
+                return
+            }
+        }
+        if (installed.isNotEmpty()) hookedPackages.add(packageName)
     }
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
@@ -88,6 +120,12 @@ class CarrierImsModule : XposedModule() {
         val loader = handles.firstOrNull()?.executable?.declaringClass?.classLoader
         var refreshed = CarrierConfigHook(this, processName).reconcile(handles, loader)
         refreshed += SettingsGlobalHook(this, processName).reconcile(handles, loader)
+        if (refreshed > 0) {
+            hookedPackages.add(PHONE_PACKAGE)
+            hookedPackages.add(NETWORK_STACK_PACKAGE)
+            hookedPackages.add(GMS_NETWORK_STACK_PACKAGE)
+            hookedPackages.add("system_server:" + processName)
+        }
         log(
             Log.INFO,
             TAG,

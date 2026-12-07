@@ -10,7 +10,7 @@
 - 系统更新 / 电话应用更新后常常被清空；
 - 需要常驻 Shizuku 与一次性的 shell 授权。
 
-本模块改成**接管读取**：在 `com.android.phone` 进程内 hook `CarrierConfigLoader` 的三个读入口，在返回给调用方之前把覆写键合并进 `PersistableBundle`。因此不需要任何运行时权限、不落盘、重启与更新后自动生效——只要模块本身仍被框架加载。
+本模块改成**接管读取**：在 `com.android.phone` 进程内 hook `CarrierConfigLoader` 唯一的那条读取汇聚路径 `getConfigForSubIdWithFeature`，在返回给调用方之前把覆写键合并进 `PersistableBundle`。因此不需要任何运行时权限、不落盘、重启与更新后自动生效——只要模块本身仍被框架加载。
 
 ## 实现原理
 
@@ -35,8 +35,8 @@ UI 进程（也是模块 APK）                 被注入进程
 - 运行时守卫：`module.apiVersion >= 102` 且 `frameworkProperties & PROP_CAP_REMOTE != 0` 才使用远程偏好；否则退回内置默认值。
 
 1. 入口类 `dev.axonex.carrierims.xposed.CarrierImsModule` 由 `META-INF/xposed/java_init.list` 声明。
-2. `onPackageReady` 里按包名安装最小 hook 集合：
-   - `com.android.phone`：`CarrierConfigLoader.getConfigForSubIdWithFeature` / `getConfigForSubId` / `getConfigSubsetForSubIdWithFeature`，优先级 `PRIORITY_HIGHEST`，异常模式 `PROTECTIVE`。
+2. hook 在 **`onPackageLoaded`**（目标应用 `Application.onCreate()` 之前）按包名安装，`onPackageReady` 只作为老框架的兜底：
+   - `com.android.phone`：只 hook `CarrierConfigLoader.getConfigForSubIdWithFeature` 一个方法（`getConfigForSubId` 与 `getConfigSubsetForSubIdWithFeature` 都委托给它），优先级 `PRIORITY_HIGHEST`，异常模式 `PROTECTIVE`。放早的原因：`PhoneApp.onCreate()` 会在启动时决定 VoLTE/VoNR 是否可用、IMS 栈会读一次配置；等 `onPackageReady` 再装，IMS 那次判定已经用旧值做完了。
    - `com.android.networkstack`（Pixel 上是 GMS 变体 `com.google.android.networkstack`）：`com.android.server.connectivity.NetworkMonitor$Dependencies.getSetting(Context, String, String)`、`Settings.Global.getString` / `getStringForUser`、`ConnectivitySettingsManager.getCaptivePortalHttpUrl`。AOSP 14–17 的探测 URL 就是在 NetworkStack 进程里由 `NetworkMonitor` 构造时经 `Dependencies.getSetting` 读出来的，system_server 只在外层 `ConnectivityManager.getCaptivePortalServerUrl()` 时读一次；system_server 里也装同一套 hook 作为兜底（覆盖 legacy 调用与直接读 `Settings.Global` 的 OEM 分支）。
 3. `intercept` 中先 `proceed()` 拿到系统自己算好的 bundle，再按用户配置 `putAll` 覆写键。改动只发生在这份"每次调用新建"的合并结果上，不会写进 `CarrierConfigLoader` 的缓存，所以关掉开关后系统立刻恢复原值。
 4. 覆写值来自框架的远程偏好设置（见上方架构图）；`RemoteConfig` 在 `onModuleLoaded` 时绑定一次，并注册 `OnSharedPreferenceChangeListener` 让解码快照失效，读取失败时沿用内置默认值。
