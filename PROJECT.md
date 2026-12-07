@@ -170,7 +170,7 @@ adb logcat -s CarrierImsX
 管理器里能看到的日志只有模块生命周期那几行（`loaded into ...`、`package loaded ...`），
 真正关键的那条——「一份被覆写的配置交还给了调用方」——写不进管理器日志页，也不一定能在
 `adb logcat` 里读到。所以注入进程会把事件写进 App 自带的诊断通道（导出的
-`${applicationId}.diag` provider），首页底部的「诊断」卡片实时显示最近 8 条：
+`${applicationId}.diag` provider，`call("report", ...)` / `call("snapshot", ...)`）：
 
 | 事件 | 含义 |
 | --- | --- |
@@ -178,6 +178,9 @@ adb logcat -s CarrierImsX
 | `hooks-installed` | hook 安装成功（`com.android.phone: 1 hook(s)`） |
 | `hooks-installed-late` | 走了 `onPackageReady` 兜底，说明框架没有派发 `onPackageLoaded` |
 | `override-applied` | **关键**：一次配置读取被覆写并返回（附 subId 与设置版本号） |
+
+首页不再展示诊断卡；需要排查时用 `adb shell` 直接读 provider，或临时在
+`diag/DiagStore` 里打断点/加日志。
 
 判读：能看到 `hooks-installed` 但始终没有 `override-applied`，说明 hook 装到了别处或目标进程
 没再读过配置；两者都有但通话仍不通，则问题在 carrier config 能力位之外（IMS 栈自身），需要

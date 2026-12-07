@@ -66,8 +66,5 @@
     <string name="module_status_detail">%1$s %2$s · API %3$d</string>
     <string name="module_error">Last error: %1$s</string>
     <string name="module_version">Version %1$s</string>
-    <string name="section_diagnostics">Diagnostics</string>
-    <string name="diag_empty">No events recorded yet. They appear after the phone process restarts with the module active.</string>
-    <string name="diag_clear">Clear</string>
     <string name="apply_hint">Changes are pushed to the telephony stack immediately; if it keeps the old config, toggle airplane mode</string>
 </resources>
