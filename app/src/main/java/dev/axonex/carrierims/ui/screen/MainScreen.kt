@@ -1,4 +1,4 @@
-package dev.axonex.carrierims.ui.screen
+﻿package dev.axonex.carrierims.ui.screen
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -27,11 +28,8 @@ import dev.axonex.carrierims.xposed.CarrierImsModule
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -40,24 +38,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun MainScreen(
     settings: CarrierSettings,
     store: SettingsStore,
+    innerPadding: PaddingValues,
+    scrollConnection: NestedScrollConnection,
     onOpenThresholds: () -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = stringResource(R.string.app_title_short),
-                subtitle = stringResource(R.string.app_subtitle),
-                scrollBehavior = scrollBehavior,
-            )
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = innerPadding,
-        ) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollConnection),
+        contentPadding = innerPadding,
+    ) {
             item(key = "module") { ModuleCard(store) }
 
             item(key = "calling_header") { SmallTitle(stringResource(R.string.section_calling)) }
@@ -122,7 +112,6 @@ fun MainScreen(
                 Spacer(Modifier.height(12.dp))
             }
         }
-    }
 }
 
 private fun cardModifier(): Modifier = Modifier

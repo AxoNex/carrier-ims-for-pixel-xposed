@@ -1,8 +1,6 @@
 # Carrier IMS for Pixel (xposed)
 
-面向运行 Android 17 的 Pixel 设备的运营商配置接管模块，基于 [libxposed API 102](https://github.com/libxposed/api) 开发，UI 使用 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix) Compose 组件。
-
-项目名称按需求保留原拼写：**Carriar IMS for Pixel (xposed)**（`Carriar` 为需求原文中的拼写）。
+面向运行 Android 17 的 Pixel 设备的运营商配置接管模块，基于 [libxposed API 102](https://github.com/libxposed/api) 开发，UI 使用 [miuix](https://github.com/compose-miuix-ui/miuix) Compose 组件。代码仓库：<https://github.com/AxoNex/carrier-ims-for-pixel-xposed>。
 
 ## 为什么不用 Shizuku 方案
 
@@ -78,10 +76,16 @@ UI 进程（也是模块 APK）                 被注入进程
 
 ## UI
 
+界面分两个页面，由底部 `NavigationBar` 全局切换：
+
+- **首页（功能）**：不显示 App 名称，顶栏只有页面标题「功能」；内容自上而下为模块状态卡、`SmallTitle` 分组标题（IMS 通话 / 5G 网络 / 网络与服务）与其下的开关卡片，末尾是推送提示。
+- **关于**：顶部居中显示 App 名称与 GitHub 仓库地址，下面是「开源许可」（所用库及协议，点击打开对应仓库）与「鸣谢」（参考项目及其对本项目的启发，点击打开仓库）；两个板块只保留标题，不写说明文案。
+- 阈值编辑页是首页的二级页面，从「信号阈值」一行进入，返回键/导航图标回到首页。
+
 - miuix 组件 + `ThemeController`：Android 12+ 走 `MonetSystem`（跟随壁纸取色），更低版本回退到 miuix 默认配色。
-- 设置页遵循库自身的排版节奏：`SmallTitle` 分组标题、12dp 页边距、`Card` 16dp 圆角、行内 16dp padding、`HorizontalDivider` 0.75dp。
+- 排版遵循库自身的节奏：`SmallTitle` 分组标题、12dp 页边距、`Card` 16dp 圆角、行内 16dp padding、`HorizontalDivider` 0.75dp；底部导航用 `NavigationBar` + `NavigationBarItem`（`MiuixIcons.Symbol` 转 `ImageVector`）。
 - 阈值编辑页用 4 个 `SliderPreference`（-140 ~ -44 dBm，1 dBm 步进），松手才写盘；超出区间或破坏递增顺序时自动夹紧。
-- 首屏顶部状态卡展示框架名、版本、API、作用域与已注入进程，用于确认模块确实被加载（Xposed 未启用/作用域选错时框架不会报错）。
+- 首页状态卡展示框架名、版本、API、作用域与已注入进程，用于确认模块确实被加载（Xposed 未启用/作用域选错时框架不会报错）。
 
 ## 构建
 
@@ -132,6 +136,16 @@ adb logcat -s CarrierImsX
 ```
 
 注意：App 里只显示模块状态与开关；Xposed 管理器（Vector / LSPosed）需支持 API 102 才会出现"模块已连接"。如果状态卡显示"未连接框架"，说明 App 没被框架识别为模块或框架版本过低。
+
+### 更新 App 之后要不要重启
+
+| 改动内容 | 是否生效 | 说明 |
+| --- | --- | --- |
+| 只改开关 / 阈值 | 立即生效 | 配置走远程偏好设置，注入侧有 `OnSharedPreferenceChangeListener`，不需要重启 |
+| 改界面、文案、页面结构 | 重装 APK 即可 | 与注入侧无关，不碰任何已 hook 进程 |
+| 改 `xposed/` 下的 hook 代码 | 需重启 | 被注入进程（`com.android.phone`、`com.android.networkstack`）启动时加载模块 classes，升级 APK 不会替换它们已持有的 classloader |
+
+hook 代码更新的三种做法，按可靠程度排序：重启设备 → 让框架重新加载（`XposedService.hotReloadModule()`，需要框架与模块都支持 API 102 的热重载，本模块目前只声明了 `staticScope`，没有实现 `onHotReloading` / `onHotReloaded` 回调，因此管理器里的"重载"按钮不会带来完整的 hook 替换）→ 只重启电话进程（`adb shell su -c 'stop phone; start phone'` 一类，取决于 ROM）。系统 OTA 更新后模块本身不受影响，只要 Xposed 框架仍能加载本 APK。
 
 ## 目录结构
 

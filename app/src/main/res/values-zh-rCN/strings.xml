@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Carrier IMS for Pixel (xposed)</string>
-    <string name="app_tagline">运营商配置覆写 · Android 17</string>
-    <string name="app_title_short">Carrier IMS</string>
-    <string name="app_subtitle">for Pixel（Xposed）</string>
+
+    <string name="tab_features">功能</string>
+    <string name="tab_about">关于</string>
+    <string name="about_licenses">开源许可</string>
+    <string name="about_credits">鸣谢</string>
+
+    <string name="credit_ims">功能设计，以及每个开关背后所用的运营商配置键</string>
+    <string name="credit_carrier_ims">本模块所基于的读取侧 CarrierConfigLoader 接管思路</string>
+    <string name="credit_libxposed">模块入口、Hook API 与远程偏好设置通道</string>
+    <string name="credit_miuix">设置页组件与界面设计规范</string>
 
     <string name="section_calling">IMS 通话</string>
     <string name="section_network">5G 网络</string>
