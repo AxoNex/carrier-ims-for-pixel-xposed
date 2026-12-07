@@ -1,0 +1,89 @@
+package dev.axonex.carrierims.xposed
+
+import dev.axonex.carrierims.settings.CarrierSettings
+import dev.axonex.carrierims.settings.Feature
+import io.github.libxposed.api.XposedInterface
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+/**
+ * Some carriers gate VoLTE behind a second layer: the IMS VoIMS opt-in flag has to be
+ * enabled through [android.telephony.ims.ProvisioningManager] before the stack registers
+ * IMS at all. Carrier config alone cannot fix that, so the config hook piggybacks a
+ * one-shot write per subscription.
+ *
+ * Every member used here is `@SystemApi` (i.e. `@hide` in the public SDK), so it is
+ * reached reflectively; the constant values are read from the framework too instead of
+ * being hard-coded, because those numbers are internal ABI. Success is confirmed by
+ * reading the value back.
+ */
+internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
+
+    private val settled: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private val inFlight: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private val attempts = ConcurrentHashMap<Int, Int>()
+
+    private val executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "carrier-ims-provisioning").apply { isDaemon = true }
+    }
+
+    fun ensure(settings: CarrierSettings, subId: Int) {
+        if (subId < 0) return
+        if (!settings.anyEnabled(Feature.VOLTE, Feature.VOWIFI, Feature.UT)) return
+        if (settled.contains(subId)) return
+        if (!inFlight.add(subId)) return
+        executor.execute {
+            try {
+                writeVoImsOptIn(subId)
+                settled.add(subId)
+                log("VoIMS opt-in enabled for subId=$subId", null)
+            } catch (t: Throwable) {
+                val attempt = attempts.merge(subId, 1) { previous, increment -> previous + increment } ?: 1
+                if (attempt >= MAX_ATTEMPTS) {
+                    settled.add(subId)
+                    log("VoIMS opt-in gave up for subId=$subId after $attempt attempts", t)
+                } else {
+                    log("VoIMS opt-in attempt $attempt failed for subId=$subId", t)
+                }
+            } finally {
+                inFlight.remove(subId)
+            }
+        }
+    }
+
+    private fun writeVoImsOptIn(subId: Int) {
+        val managerClass = Class.forName("android.telephony.ims.ProvisioningManager")
+        val key = managerClass.getField("KEY_VOIMS_OPT_IN_STATUS").getInt(null)
+        val enabled = managerClass.getField("PROVISIONING_VALUE_ENABLED").getInt(null)
+
+        val manager = managerClass.getMethod("createForSubscriptionId", Int::class.javaPrimitiveType)
+            .invoke(null, subId)
+            ?: throw IllegalStateException("ProvisioningManager.createForSubscriptionId returned null")
+        val getter = managerClass.getMethod("getProvisioningIntValue", Int::class.javaPrimitiveType)
+
+        if (getter.invoke(manager, key) == enabled) return
+
+        managerClass.getMethod(
+            "setProvisioningIntValue",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        ).invoke(manager, key, enabled)
+
+        val after = getter.invoke(manager, key)
+        if (after != enabled) throw IllegalStateException("VoIMS opt-in still $after")
+    }
+
+    companion object {
+        private const val MAX_ATTEMPTS = 10
+
+        fun create(module: XposedInterface): ImsProvisioning = ImsProvisioning { message, error ->
+            if (error == null) {
+                module.log(android.util.Log.INFO, TAG, message)
+            } else {
+                module.log(android.util.Log.WARN, TAG, message, error)
+            }
+        }
+
+        const val TAG = "CarrierImsX"
+    }
+}

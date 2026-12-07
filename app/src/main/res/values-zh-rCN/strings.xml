@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Carrier IMS for Pixel (xposed)</string>
+    <string name="app_tagline">运营商配置覆写 · Android 17</string>
+    <string name="app_title_short">Carrier IMS</string>
+    <string name="app_subtitle">for Pixel（Xposed）</string>
+
+    <string name="section_calling">IMS 通话</string>
+    <string name="section_network">5G 网络</string>
+    <string name="section_misc">网络与服务</string>
+    <string name="section_advanced">高级</string>
+    <string name="section_module">模块</string>
+
+    <string name="feature_volte">VoLTE（4G 语音）</string>
+    <string name="feature_volte_summary">在运营商配置中开放 VoLTE，并强制写入 IMS VoIMS opt-in 标志</string>
+    <string name="feature_vilte">ViLTE（视频通话）</string>
+    <string name="feature_vilte_summary">开放 IMS 视频通话能力</string>
+    <string name="feature_vowifi">VoWiFi（Wi‑Fi 通话）</string>
+    <string name="feature_vowifi_summary">开放 Wi‑Fi 通话、仅 Wi‑Fi 模式与状态栏图标</string>
+    <string name="feature_vonr">VoNR（5G 语音）</string>
+    <string name="feature_vonr_summary">开放 5G 语音，并在网络设置中显示 VoNR 开关</string>
+    <string name="feature_nr5g">5G NR（NSA/SA）</string>
+    <string name="feature_nr5g_summary">开放 5G 非独立组网与独立组网能力</string>
+    <string name="feature_nr5g_signal">5G 信号强度阈值</string>
+    <string name="feature_nr5g_signal_summary">按中国大陆 SS‑RSRP 阈值映射 5G 信号格数</string>
+    <string name="feature_nr5g_plus">5GA / 5G+ 图标</string>
+    <string name="feature_nr5g_plus_summary">启用 NR 增强指示与 5G+ 图标显示规则</string>
+    <string name="feature_lte_as_4g">LTE 显示为 4G</string>
+    <string name="feature_lte_as_4g_summary">状态栏中 LTE 数据标识显示为 4G</string>
+    <string name="feature_cross_sim">跨 SIM 通话</string>
+    <string name="feature_cross_sim_summary">允许通过另一张 SIM 卡的数据连接建立 IMS 通话</string>
+    <string name="feature_ut">UT 补充服务</string>
+    <string name="feature_ut_summary">开放基于 UT 的呼叫等待、呼叫转移等补充服务</string>
+    <string name="feature_captive_portal">网络验证修复</string>
+    <string name="feature_captive_portal_summary">替换为可访问的强制门户探测地址，避免网络被标记为受限</string>
+
+    <string name="threshold_poor">弱</string>
+    <string name="threshold_moderate">中</string>
+    <string name="threshold_good">良</string>
+    <string name="threshold_great">优</string>
+    <string name="threshold_hint">SS‑RSRP 阈值，单位为 dBm，需按顺序递增（%1$s 至 %2$s dBm）</string>
+    <string name="action_reset">恢复默认</string>
+    <string name="action_back">返回</string>
+    <string name="action_reset_done">已恢复默认阈值</string>
+    <string name="thresholds_default">默认值：%1$s</string>
+    <string name="thresholds_custom">自定义：%1$s</string>
+    <string name="threshold_editor_title">信号阈值</string>
+    <string name="dbm_value">%1$d dBm</string>
+
+    <string name="module_status_active">已连接框架</string>
+    <string name="module_status_inactive">未连接框架</string>
+    <string name="module_status_hint">请在 Xposed 管理器中安装本模块（libxposed API 102），保留 com.android.phone 作用域并重启一次</string>
+    <string name="module_scope_ok">作用域已包含 %1$s</string>
+    <string name="module_scope_missing">作用域缺少 %1$s</string>
+    <string name="module_targets_none">尚未有注入进程运行</string>
+    <string name="module_targets_active">已注入进程：%1$d 个</string>
+    <string name="module_remote_ok">设置通道：框架远程偏好设置</string>
+    <string name="module_remote_missing">设置通道：当前框架不支持</string>
+    <string name="module_status_detail">%1$s %2$s · API %3$d</string>
+    <string name="module_error">最近错误：%1$s</string>
+    <string name="module_version">版本 %1$s</string>
+    <string name="apply_hint">设置会立即推送到通话栈；若仍在使用旧配置，可切换一次飞行模式</string>
+</resources>

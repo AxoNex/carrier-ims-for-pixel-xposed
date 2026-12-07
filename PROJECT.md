@@ -1,0 +1,155 @@
+# Carrier IMS for Pixel (xposed)
+
+面向运行 Android 17 的 Pixel 设备的运营商配置接管模块，基于 [libxposed API 102](https://github.com/libxposed/api) 开发，UI 使用 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix) Compose 组件。
+
+项目名称按需求保留原拼写：**Carriar IMS for Pixel (xposed)**（`Carriar` 为需求原文中的拼写）。
+
+## 为什么不用 Shizuku 方案
+
+`carrier-ims-for-pixel-master`（Shizuku 版）通过 `CarrierConfigManager.overrideConfig()` 写入覆写值，依赖 `MODIFY_PHONE_STATE`。Pixel 的 `CarrierConfigLoader` 额外校验 `isSystemApp()` 与 `isSdkSandboxUidInternal()`，Android 17 上只允许 `persistent = false` 的覆写，因此：
+
+- 覆写只在本次开机内有效，重启即丢；
+- 系统更新 / 电话应用更新后常常被清空；
+- 需要常驻 Shizuku 与一次性的 shell 授权。
+
+本模块改成**接管读取**：在 `com.android.phone` 进程内 hook `CarrierConfigLoader` 的三个读入口，在返回给调用方之前把覆写键合并进 `PersistableBundle`。因此不需要任何运行时权限、不落盘、重启与更新后自动生效——只要模块本身仍被框架加载。
+
+## 实现原理
+
+```
+UI 进程（也是模块 APK）                 被注入进程
+┌──────────────────────────┐            ┌────────────────────────────────────────────┐
+│ SettingsStore            │            │ CarrierImsModule (java_init.list 入口)      │
+│  本地 SharedPreferences  │            │  ├─ RemoteConfig                            │
+│  XposedService           │──remote──▶ │  │   getRemotePreferences("carrier_ims")    │
+│  (getRemotePreferences)  │  prefs     │  │   + OnSharedPreferenceChangeListener     │
+│  XposedServiceHelper     │            │  ├─ CarrierConfigHook  (carrier config 读取)│
+│  .OnServiceListener      │◀─binder─── │  └─ SettingsGlobalHook (强制门户探测 URL)   │
+└──────────────────────────┘            └────────────────────────────────────────────┘
+```
+
+配置通道用 libxposed 官方的**远程偏好设置**（Remote Preferences）：
+
+- `io.github.libxposed:service:102.0.0` 依赖会把导出的 `XposedProvider`（authority `${applicationId}.XposedService`）merge 进本 App 的 manifest；
+- UI 进程 `XposedServiceHelper.registerListener` 拿到 `XposedService` 后 `getRemotePreferences("carrier_ims").edit()` 写入，框架 daemon 负责持久化并把增量推给所有已 hook 进程；
+- 被 hook 进程在 `onModuleLoaded` 里取一次 `getRemotePreferences(...)`（**只读活视图**），注册 `OnSharedPreferenceChangeListener`，配置一变立刻生效，不需要重启也不需要额外 IPC；
+- 本地 SharedPreferences 只是离线镜像：UI 未连上框架时仍可编辑，连上后按 `version` 决定"以远端为准"还是"推送本地"。
+- 运行时守卫：`module.apiVersion >= 102` 且 `frameworkProperties & PROP_CAP_REMOTE != 0` 才使用远程偏好；否则退回内置默认值。
+
+1. 入口类 `dev.axonex.carrierims.xposed.CarrierImsModule` 由 `META-INF/xposed/java_init.list` 声明。
+2. `onPackageReady` 里按包名安装最小 hook 集合：
+   - `com.android.phone`：`CarrierConfigLoader.getConfigForSubIdWithFeature` / `getConfigForSubId` / `getConfigSubsetForSubIdWithFeature`，优先级 `PRIORITY_HIGHEST`，异常模式 `PROTECTIVE`。
+   - `com.android.networkstack`（Pixel 上是 GMS 变体 `com.google.android.networkstack`）：`com.android.server.connectivity.NetworkMonitor$Dependencies.getSetting(Context, String, String)`、`Settings.Global.getString` / `getStringForUser`、`ConnectivitySettingsManager.getCaptivePortalHttpUrl`。AOSP 14–17 的探测 URL 就是在 NetworkStack 进程里由 `NetworkMonitor` 构造时经 `Dependencies.getSetting` 读出来的，system_server 只在外层 `ConnectivityManager.getCaptivePortalServerUrl()` 时读一次，所以网络验证修复只依赖 NetworkStack 的作用域。
+3. `intercept` 中先 `proceed()` 拿到系统自己算好的 bundle，再按用户配置 `putAll` 覆写键。改动只发生在这份"每次调用新建"的合并结果上，不会写进 `CarrierConfigLoader` 的缓存，所以关掉开关后系统立刻恢复原值。
+4. 覆写值来自框架的远程偏好设置（见上方架构图）；`RemoteConfig` 在 `onModuleLoaded` 时绑定一次，之后由 `OnSharedPreferenceChangeListener` 增量更新，读取失败时沿用上一次的 `CarrierSettings`。
+5. 首屏状态卡通过 `XposedService` 的 `getFrameworkProperties()` / `getScope()` / `getRunningTargets()` 展示框架是否连上、作用域是否包含 `com.android.phone`、哪些进程已被注入，用来区分"没加载"和"没问题"。
+5. 部分运营商的第二层拦截在 `ProvisioningManager` 的 VoIMS opt-in 标志上，`ImsProvisioning` 会反射读取、写入并回读校验（按 subId 去重，最多 10 次尝试，由后续配置读取驱动重试）。
+6. 配置变化后通过 `notifyConfigChangedForSubId`（不可用时回退 `CARRIER_CONFIG_CHANGED` 广播）触发电话栈重新加载。
+
+## 功能与覆写键
+
+| 功能 | 关键 carrier config 键 |
+| --- | --- |
+| VoLTE（4G 语音） | `carrier_volte_available_bool`、`editable_enhanced_4g_lte_bool`、`hide_enhanced_4g_lte_bool`、`hide_lte_plus_data_icon_bool` + `ProvisioningManager` VoIMS opt-in |
+| ViLTE（视频通话） | `carrier_vt_available_bool` |
+| VoWiFi（Wi-Fi 通话） | `carrier_wfc_ims_available_bool`、`carrier_wfc_supports_wifi_only_bool`、`editable_wfc_mode_bool`、`editable_wfc_roaming_mode_bool`、`show_wifi_calling_icon_in_status_bar_bool`、`wfc_spn_format_idx_int` |
+| VoNR（5G 语音） | `vonr_enabled_bool`、`vonr_setting_visibility_bool` |
+| 5G NR（NSA/SA） | `carrier_nr_availabilities_int_array = [NSA, SA]` |
+| 5G 信号强度 | `5g_nr_ssrsrp_thresholds_int_array`（默认 `-128/-118/-108/-98`，UI 可逐档调整） |
+| 5GA / 5G+ 图标 | `nr_advanced_threshold_bandwidth_khz_int`、`include_lte_for_nr_advanced_threshold_bandwidth_bool`、`additional_nr_advanced_bands_int_array`、`5g_icon_configuration_string`、`nr_advanced_capable_pco_id_int` |
+| LTE 显示为 4G | `show_4g_for_lte_data_icon_bool` |
+| 跨 SIM 通话 | `carrier_cross_sim_ims_available_bool`、`enable_cross_sim_calling_on_opportunistic_data_bool` |
+| UT 补充服务 | `carrier_supports_ss_over_ut_bool` |
+| 网络验证修复 | 在 NetworkStack 进程内把 `captive_portal_http_url` / `captive_portal_https_url` 的读取结果替换为 `http://connectivitycheck.gstatic.cn/generate_204` 与 `https://www.google.cn/generate_204` |
+
+网络验证的生效时机：`NetworkMonitor` 每个实例（即每条网络、每次开机/重连）构造时读一次 URL 并缓存，所以切换开关后需要重连 Wi-Fi/数据（或重启）才生效；模块本身无法强制触发重新验证。若某个 OEM 把 `config_captive_portal_https_url` 资源覆盖成非空值，资源优先级高于本 hook 的返回值，这是 AOSP 的既有行为。
+
+5GA 相关键仅在「5G NR」与「5GA / 5G+ 图标」同时开启时写入，与参考项目的嵌套条件一致。
+
+### 未包含的能力
+
+以下功能参考项目通过**写入**接口实现（`TelephonyManager.setCarrierTestOverride`、写 `Settings.Global`），只接管读取无法等价覆盖，故本模块不含：
+
+- 运营商名称 / SIM 国家码覆写（`CARRIER_NAME`、`COUNTRY_ISO`）；
+- TikTok 无网络修复（把 SIM 国家码换成随机三位数字）；
+- APN 与数据开关相关改动。
+
+如需要，可以按同样的 hook 思路在读取侧实现（例如 `KEY_SIM_COUNTRY_ISO_OVERRIDE_STRING` 已经在读路径上），但会与参考项目的行为语义不同，需单独确认。
+
+## UI
+
+- miuix 组件 + `ThemeController`：Android 12+ 走 `MonetSystem`（跟随壁纸取色），更低版本回退到 miuix 默认配色。
+- 设置页遵循库自身的排版节奏：`SmallTitle` 分组标题、12dp 页边距、`Card` 16dp 圆角、行内 16dp padding、`HorizontalDivider` 0.75dp。
+- 阈值编辑页用 4 个 `SliderPreference`（-140 ~ -44 dBm，1 dBm 步进），松手才写盘；超出区间或破坏递增顺序时自动夹紧。
+- 首屏顶部状态卡展示框架名、版本、API、心跳进程，用于确认模块确实被加载（Xposed 未启用/作用域选错时框架不会报错）。
+
+## 构建
+
+要求：JDK 21、Android SDK Platform 37（`platforms/android-37.0`）、build-tools 37.0.0。
+
+工具链固定为 **AGP 9.4.0 + Gradle 9.7.1**。原因是 miuix 0.9.5-rc05 依赖 Compose Multiplatform 1.13.0，后者依赖的 `androidx.compose.*:1.13.0` / `androidx.core:1.19.1` / `androidx.lifecycle:2.11.1` 在 AAR 元数据里写死了 `android-gradle-plugin >= 9.1.0`，AGP 8.x 会直接报 `checkDebugAarMetadata` 失败。AGP 9 起内建 Kotlin，不要再 apply `org.jetbrains.kotlin.android`（会与内置扩展重名），Kotlin 版本由 `org.jetbrains.kotlin.plugin.compose` 插件对齐。
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
+$env:GRADLE_USER_HOME = "C:\path\to\gradle-home"   # 必须是绝对路径（可选）
+.\gradlew.bat :app:assembleDebug
+```
+
+`settings.gradle.kts` 会优先使用阿里云镜像（`maven.aliyun.com/repository/{google,public,gradle-plugin}`），本机直连 Maven Central 时单个 POM 需要数秒且连接易被中断，首次构建用镜像可显著加速。产物：`app/build/outputs/apk/debug/app-debug.apk`。
+
+构建工具链：AGP 9.4.0 + Gradle 9.7.1 + JDK 21，`compileSdk = 37` 且 `compileSdkMinor = 2`——miuix 带入的 Compose 1.13 在 AAR metadata 里硬性要求 compileSdk 37.2，低于此值 `checkDebugAarMetadata` 会直接失败，因此不能用 AGP 8.x。
+
+构建完成后应确认 Xposed 描述符确实进了 APK：
+
+```powershell
+python -c "import zipfile;print([n for n in zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk').namelist() if n.startswith('META-INF/xposed')])"
+```
+
+签名：debug 构建使用仓库内的 `app/debug.keystore`（默认 `androiddebugkey`，口令 `android`），避免依赖工作区外的 `~/.android/debug.keystore`；该文件不纳入版本控制，缺失时用下面命令重建：
+
+```powershell
+keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android `
+  -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+```
+
+存在 `keystore.properties` 时则读取 `storeFile` / `storePassword` / `keyAlias` / `keyPassword`，否则 release 构建回退到 debug 签名（便于直接安装），发布前需确认签名者。
+
+## 安装与验证
+
+1. 设备需已安装支持 libxposed API 102 的框架（Vector 2.2+ / LSPosed 等），并启用本模块。
+2. 作用域勾选 `com.android.phone`、`com.android.networkstack`（Pixel 上通常显示为 `com.google.android.networkstack`）。
+3. 重启一次（`java_init.list` 只在进程启动时读取）。
+4. 打开 App：状态卡应显示"已连接框架"、框架名/版本/API、作用域与已注入进程；此时改动开关会写入框架远程偏好设置，电话栈下一次读取 carrier config 时立即采用新值。
+5. 若界面显示"未连接框架"，说明模块未被框架加载（未启用 / 作用域缺失 / 框架不支持 API 102），此时开关只保存在本地，不会推送到注入侧。
+
+命令行验证（需要 root 或 shell 身份）：
+
+```bash
+# 模块日志
+adb logcat -s CarrierImsX
+
+# 注意：dumpsys carrier_config 看到的是 CarrierConfigLoader 的缓存值，不会显示 hook 合并后的结果
+```
+
+注意：App 里只显示模块状态与开关；Xposed 管理器（Vector / LSPosed）需支持 API 102 才会出现"模块已连接"。如果状态卡显示"未连接框架"，说明 App 没被框架识别为模块或框架版本过低。
+
+## 目录结构
+
+```
+app/src/main/java/dev/axonex/carrierims/
+├── CarrierImsApplication.kt        # 注册 XposedServiceHelper 监听、绑定 SettingsStore
+├── settings/                       # 配置模型、远程偏好映射、SharedPreferences 镜像、阈值
+├── ui/                             # miuix 界面（主题、主页、阈值页）
+└── xposed/                         # 注入侧：入口、RemoteConfig、carrier config hook、设置读取 hook、IMS provisioning
+app/src/main/resources/META-INF/xposed/
+├── java_init.list                  # 入口类
+├── module.prop                     # min/target API 102，staticScope
+└── scope.list                      # com.android.phone, com.android.networkstack, com.google.android.networkstack
+```
+
+## 参考
+
+- [vvb2060/Ims](https://github.com/vvb2060/Ims)：功能设计与键位取值来源（Shizuku 写入方案）。
+- [nku100/carrier-ims](https://github.com/nku100/carrier-ims)：libxposed 读取侧接管方案与 `CarrierConfigLoader` 入口定位。
+- [libxposed/api](https://github.com/libxposed/api)：API 102 模块接口。
+- [miuix](https://github.com/miuix-kotlin-multiplatform/miuix)：Compose UI 组件与设计规范。

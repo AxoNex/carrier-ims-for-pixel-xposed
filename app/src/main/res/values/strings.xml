@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Carrier IMS for Pixel (xposed)</string>
+    <string name="app_tagline">Carrier config overlay · Android 17</string>
+    <string name="app_title_short">Carrier IMS</string>
+    <string name="app_subtitle">for Pixel (xposed)</string>
+
+    <string name="section_calling">IMS calling</string>
+    <string name="section_network">5G network</string>
+    <string name="section_misc">Network &amp; services</string>
+    <string name="section_advanced">Advanced</string>
+    <string name="section_module">Module</string>
+
+    <string name="feature_volte">VoLTE (4G voice)</string>
+    <string name="feature_volte_summary">Advertise VoLTE in carrier config and force the IMS VoIMS opt-in flag</string>
+    <string name="feature_vilte">ViLTE (video calling)</string>
+    <string name="feature_vilte_summary">Advertise IMS video calling</string>
+    <string name="feature_vowifi">VoWiFi (Wi-Fi calling)</string>
+    <string name="feature_vowifi_summary">Advertise Wi-Fi calling, Wi-Fi-only mode and the status bar icon</string>
+    <string name="feature_vonr">VoNR (5G voice)</string>
+    <string name="feature_vonr_summary">Advertise 5G voice and show the VoNR switch in network settings</string>
+    <string name="feature_nr5g">5G NR (NSA/SA)</string>
+    <string name="feature_nr5g_summary">Advertise 5G non-standalone and standalone capabilities</string>
+    <string name="feature_nr5g_signal">5G signal thresholds</string>
+    <string name="feature_nr5g_signal_summary">Map 5G signal bars with the China mainland SS-RSRP thresholds</string>
+    <string name="feature_nr5g_plus">5GA / 5G+ icon</string>
+    <string name="feature_nr5g_plus_summary">Enable NR advanced indication and the 5G+ icon layout</string>
+    <string name="feature_lte_as_4g">Show LTE as 4G</string>
+    <string name="feature_lte_as_4g_summary">Use the 4G label for LTE data in the status bar</string>
+    <string name="feature_cross_sim">Cross-SIM calling</string>
+    <string name="feature_cross_sim_summary">Allow an IMS call over the other SIM\'s connection</string>
+    <string name="feature_ut">UT supplementary services</string>
+    <string name="feature_ut_summary">Advertise call waiting, forwarding and other SS over UT</string>
+    <string name="feature_captive_portal">Network validation fix</string>
+    <string name="feature_captive_portal_summary">Use reachable captive portal probe URLs so the network is not reported as limited</string>
+
+    <string name="threshold_poor">Poor</string>
+    <string name="threshold_moderate">Moderate</string>
+    <string name="threshold_good">Good</string>
+    <string name="threshold_great">Great</string>
+    <string name="threshold_hint">SS-RSRP thresholds in dBm, ascending (%1$s to %2$s dBm)</string>
+    <string name="action_reset">Reset to default</string>
+    <string name="action_back">Back</string>
+    <string name="action_reset_done">Thresholds restored</string>
+    <string name="thresholds_default">Default: %1$s</string>
+    <string name="thresholds_custom">Custom: %1$s</string>
+    <string name="threshold_editor_title">Signal thresholds</string>
+    <string name="dbm_value">%1$d dBm</string>
+
+    <string name="module_status_active">Framework connected</string>
+    <string name="module_status_inactive">Framework not connected</string>
+    <string name="module_status_hint">Install this module in the Xposed manager (libxposed API 102), keep com.android.phone in its scope and reboot once</string>
+    <string name="module_scope_ok">Scope includes %1$s</string>
+    <string name="module_scope_missing">Scope does not include %1$s</string>
+    <string name="module_targets_none">No injected process running yet</string>
+    <string name="module_targets_active">Injected processes: %1$d</string>
+    <string name="module_remote_ok">Settings channel: framework remote preferences</string>
+    <string name="module_remote_missing">Settings channel: unavailable on this framework</string>
+    <string name="module_status_detail">%1$s %2$s · API %3$d</string>
+    <string name="module_error">Last error: %1$s</string>
+    <string name="module_version">Version %1$s</string>
+    <string name="apply_hint">Changes are pushed to the telephony stack immediately; if it keeps the old config, toggle airplane mode</string>
+</resources>
