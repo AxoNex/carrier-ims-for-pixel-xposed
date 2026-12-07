@@ -27,6 +27,16 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
         Thread(runnable, "carrier-ims-provisioning").apply { isDaemon = true }
     }
 
+    init {
+        instances += this
+    }
+
+    /** Stops the worker thread; required before a hot reload may retire this generation. */
+    fun shutdown() {
+        instances -= this
+        executor.shutdownNow()
+    }
+
     fun ensure(settings: CarrierSettings, subId: Int) {
         if (subId < 0) return
         if (!settings.anyEnabled(Feature.VOLTE, Feature.VOWIFI, Feature.UT)) return
@@ -75,6 +85,14 @@ internal class ImsProvisioning(private val log: (String, Throwable?) -> Unit) {
 
     companion object {
         private const val MAX_ATTEMPTS = 10
+
+        /** Every instance created by this generation, so a hot reload can stop them all. */
+        private val instances: MutableSet<ImsProvisioning> =
+            java.util.Collections.newSetFromMap(ConcurrentHashMap())
+
+        fun shutdownAll() {
+            instances.toList().forEach { it.shutdown() }
+        }
 
         fun create(module: XposedInterface): ImsProvisioning = ImsProvisioning { message, error ->
             if (error == null) {

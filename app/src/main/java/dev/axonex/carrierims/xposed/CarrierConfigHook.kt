@@ -3,8 +3,10 @@ package dev.axonex.carrierims.xposed
 import android.os.PersistableBundle
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
+import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
+import java.lang.reflect.Executable
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -19,44 +21,96 @@ import java.lang.reflect.Modifier
  *
  * The returned bundle is a fresh merge built per call, so mutating it cannot leak into
  * the loader's own cache (that would keep an override alive after the user disabled it).
+ *
+ * The class is also a [XposedInterface.Hooker] so a hot reload can hand the same logic to
+ * [reconcile], which swaps the hooker of every existing hook handle instead of waiting
+ * for the next cold start of the process.
  */
 internal class CarrierConfigHook(
     private val module: XposedModule,
     private val processName: String,
-) {
+) : XposedInterface.Hooker {
 
     private val provisioning = ImsProvisioning.create(module)
     private val refreshNotifier = ConfigRefreshNotifier(::logError)
 
-    fun install(param: PackageReadyParam) {
+    /** Installs the hooks and returns their handles so a later hot reload can replace them. */
+    fun install(param: PackageReadyParam): List<HookHandle> {
         val loaderClass = try {
             Class.forName(LOADER_CLASS, false, param.classLoader)
         } catch (t: Throwable) {
             log(Log.ERROR, "carrier config loader is missing", t)
-            return
+            return emptyList()
         }
-        val targets = targetsOf(loaderClass)
-        if (targets.isEmpty()) {
+        val handles = installOn(loaderClass)
+        if (handles.isEmpty()) {
             log(Log.ERROR, "no carrier config entry points found; declared: ${describe(loaderClass)}", null)
-            return
-        }
-        targets.forEach { method ->
-            try {
-                module.hook(method)
-                    .setPriority(XposedInterface.PRIORITY_HIGHEST)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .setId("carrier-config:" + method.name)
-                    .intercept(::intercept)
-            } catch (t: Throwable) {
-                log(Log.ERROR, "cannot hook ${method.name}", t)
-            }
+            return emptyList()
         }
         log(
             Log.INFO,
-            "hooked ${targets.size} entry point(s): " + targets.joinToString { it.name } +
+            "hooked ${handles.size} entry point(s): " + handles.joinToString { it.executable.name } +
                 ", framework=" + frameworkLabel(),
             null,
         )
+        return handles
+    }
+
+    /**
+     * Hot reload entry point: the framework already swapped the module code, the hooks this
+     * process installed are still on the old hookers and are passed in as [oldHandles].
+     * Existing hook handles get the new hooker atomically; entry points the previous version
+     * did not know about are installed from scratch.
+     */
+    fun reconcile(oldHandles: List<HookHandle>, loader: ClassLoader?): Int {
+        var changed = 0
+        val covered = HashSet<Executable>()
+        for (handle in oldHandles) {
+            val executable = handle.executable
+            if (!isEntryPoint(executable)) continue
+            covered += executable
+            try {
+                handle.replaceHook(this)
+                changed++
+            } catch (t: Throwable) {
+                log(Log.ERROR, "cannot replace hook for ${executable.name}", t)
+            }
+        }
+        val loaderClass = loadLoaderClass(loader)
+        if (loaderClass != null && covered.isNotEmpty()) {
+            for (method in targetsOf(loaderClass)) {
+                if (method in covered) continue
+                if (hookOne(method) != null) changed++
+            }
+        }
+        return changed
+    }
+
+    private fun installOn(loaderClass: Class<*>): List<HookHandle> =
+        targetsOf(loaderClass).mapNotNull(::hookOne)
+
+    private fun hookOne(method: Method): HookHandle? = try {
+        module.hook(method)
+            .setPriority(XposedInterface.PRIORITY_HIGHEST)
+            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .setId("carrier-config:" + method.name)
+            .intercept(this)
+    } catch (t: Throwable) {
+        log(Log.ERROR, "cannot hook ${method.name}", t)
+        null
+    }
+
+    private fun isEntryPoint(executable: Executable): Boolean =
+        executable.declaringClass.name == LOADER_CLASS &&
+            executable.name in ENTRY_POINTS &&
+            executable is Method &&
+            !Modifier.isStatic(executable.modifiers) &&
+            executable.returnType == PersistableBundle::class.java
+
+    private fun loadLoaderClass(loader: ClassLoader?): Class<*>? = try {
+        Class.forName(LOADER_CLASS, false, loader)
+    } catch (t: Throwable) {
+        null
     }
 
     private fun targetsOf(loaderClass: Class<*>): List<Method> {
@@ -75,7 +129,7 @@ internal class CarrierConfigHook(
         }
     }
 
-    private fun intercept(chain: XposedInterface.Chain): Any? {
+    override fun intercept(chain: XposedInterface.Chain): Any? {
         val result = chain.proceed()
         if (result !is PersistableBundle) return result
         val subId = chain.args.firstOrNull { it is Int } as? Int ?: -1
@@ -129,7 +183,7 @@ internal class CarrierConfigHook(
     companion object {
         const val TAG = "CarrierImsX"
 
-        private const val LOADER_CLASS = "com.android.phone.CarrierConfigLoader"
+        const val LOADER_CLASS = "com.android.phone.CarrierConfigLoader"
 
         /**
          * The three public binder entry points. `getConfigForSubId` and

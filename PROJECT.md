@@ -143,9 +143,15 @@ adb logcat -s CarrierImsX
 | --- | --- | --- |
 | 只改开关 / 阈值 | 立即生效 | 配置走远程偏好设置，注入侧有 `OnSharedPreferenceChangeListener`，不需要重启 |
 | 改界面、文案、页面结构 | 重装 APK 即可 | 与注入侧无关，不碰任何已 hook 进程 |
-| 改 `xposed/` 下的 hook 代码 | 需重启 | 被注入进程（`com.android.phone`、`com.android.networkstack`）启动时加载模块 classes，升级 APK 不会替换它们已持有的 classloader |
+| 改 `xposed/` 下的 hook 代码 | 走热重载，无需重启 | 模块声明了 `autoHotReload=true`，新代码在目标进程里通过 `onHotReloaded` 接管旧 hook 句柄 |
 
-hook 代码更新的三种做法，按可靠程度排序：重启设备 → 让框架重新加载（`XposedService.hotReloadModule()`，需要框架与模块都支持 API 102 的热重载，本模块目前只声明了 `staticScope`，没有实现 `onHotReloading` / `onHotReloaded` 回调，因此管理器里的"重载"按钮不会带来完整的 hook 替换）→ 只重启电话进程（`adb shell su -c 'stop phone; start phone'` 一类，取决于 ROM）。系统 OTA 更新后模块本身不受影响，只要 Xposed 框架仍能加载本 APK。
+热重载由框架驱动，模块侧做了三件事：
+
+1. `module.prop` 里 `autoHotReload=true`（API 102 起支持），App 升级时框架自动触发，也可以用管理器的"重载"或 `XposedService.hotReloadModule(target, extras, callback)` 手动触发；
+2. 旧代码的 `onHotReloading` 返回 `true` 之前，会停掉模块自己的线程（IMS provisioning 的单线程执行器）并注销远程偏好设置的监听器 —— 框架约定：返回 `true` 就等于声明"这一代可以退场"，旧代码不能再持有线程、JNI 引用或系统对象里的模块回调；
+3. 新代码的 `onHotReloaded` 拿到旧 hook 句柄列表（`getOldHookHandles()`），按 `executable.declaringClass` 分派给 `CarrierConfigHook` / `SettingsGlobalHook`，用 `HookHandle.replaceHook(...)` 原地替换成新逻辑；旧版本没 hook 到的入口点会补装，但**不会**把 hook 扩到本进程原来没管的类（避免热重载扩大作用域）。
+
+前提是框架本身支持 API 102 的热重载（本模块要求 API 102；上游 LSPosed 1.9.2 只到 API 100，需要用 Vector 2.2+ 一类实现）。如果框架不支持，退回重启设备，或只重启电话进程（`adb shell su -c 'stop phone; start phone'` 一类，取决于 ROM）。系统 OTA 更新后模块本身不受影响，只要 Xposed 框架仍能加载本 APK。
 
 ## 目录结构
 
@@ -157,7 +163,7 @@ app/src/main/java/dev/axonex/carrierims/
 └── xposed/                         # 注入侧：入口、RemoteConfig、carrier config hook、设置读取 hook、IMS provisioning
 app/src/main/resources/META-INF/xposed/
 ├── java_init.list                  # 入口类
-├── module.prop                     # min/target API 102，staticScope
+├── module.prop                     # min/target API 102，staticScope，autoHotReload
 └── scope.list                      # com.android.phone, com.android.networkstack, com.google.android.networkstack
 ```
 

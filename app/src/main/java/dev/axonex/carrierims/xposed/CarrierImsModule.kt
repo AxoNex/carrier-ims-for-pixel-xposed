@@ -2,6 +2,8 @@ package dev.axonex.carrierims.xposed
 
 import android.util.Log
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
@@ -13,6 +15,10 @@ import java.util.concurrent.ConcurrentHashMap
  * The module does no work of its own: every scope gets exactly the hook set it needs, and
  * the user configuration is read from the framework remote preferences group written by the
  * settings UI (see [RemoteConfig]).
+ *
+ * Hot reload (API 102) is supported: [onHotReloaded] runs in the freshly loaded module
+ * instance and re-points every hook this process installed at the new hook logic, so
+ * updating the APK no longer requires restarting `com.android.phone` / NetworkStack.
  */
 class CarrierImsModule : XposedModule() {
 
@@ -47,6 +53,47 @@ class CarrierImsModule : XposedModule() {
         if (!installedPackages.add("system_server:" + processName)) return
         log(Log.INFO, TAG, "system server starting in '$processName'")
         SettingsGlobalHook(this, processName).install()
+    }
+
+    /**
+     * Called on the old module instance, right before the framework swaps the module code.
+     *
+     * Returning `true` retires this generation, so everything this module owns has to be
+     * stopped first: the provisioning worker thread and the remote preferences listener are
+     * the only resources we hold. The installed hooks are left alone - the framework hands
+     * their handles to [onHotReloaded] and we re-point them at the new code there.
+     */
+    override fun onHotReloading(param: HotReloadingParam): Boolean = try {
+        log(Log.INFO, TAG, "hot reload preparing in '$processName'")
+        ImsProvisioning.shutdownAll()
+        RemoteConfig.release()
+        true
+    } catch (t: Throwable) {
+        log(Log.ERROR, TAG, "hot reload rejected in '$processName'", t)
+        false
+    }
+
+    /**
+     * Called on the new module instance inside every process that had hooks installed.
+     *
+     * The framework passes the handles of the old hooks; the hookers are replaced in place,
+     * which keeps the already loaded classes and their caches untouched. Entry points that
+     * were not hooked by the previous version are installed for the layers this process was
+     * already managing.
+     */
+    override fun onHotReloaded(param: HotReloadedParam) {
+        processName = param.processName.orEmpty()
+        val bound = RemoteConfig.bind(this)
+        val handles = param.oldHookHandles
+        val loader = handles.firstOrNull()?.executable?.declaringClass?.classLoader
+        var refreshed = CarrierConfigHook(this, processName).reconcile(handles, loader)
+        refreshed += SettingsGlobalHook(this, processName).reconcile(handles, loader)
+        log(
+            Log.INFO,
+            TAG,
+            "hot reloaded into '$processName': refreshed $refreshed of ${handles.size} hook(s), " +
+                "remote preferences " + (if (bound) "rebuilt" else "unavailable"),
+        )
     }
 
     private fun describeFramework(): String = try {

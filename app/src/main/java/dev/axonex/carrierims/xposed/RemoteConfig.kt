@@ -13,11 +13,16 @@ import io.github.libxposed.api.XposedModule
  * module app over binder. A listener invalidates the decoded snapshot whenever the framework
  * pushes an update, so hot paths (carrier config is queried a lot) don't re-decode a bundle
  * that did not change.
+ *
+ * [release] detaches that listener before a hot reload retires the current module generation.
  */
 internal object RemoteConfig {
 
     @Volatile
     private var prefs: SharedPreferences? = null
+
+    @Volatile
+    private var listener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     @Volatile
     private var available: Boolean = false
@@ -32,7 +37,10 @@ internal object RemoteConfig {
         if (module.frameworkProperties and XposedInterface.PROP_CAP_REMOTE == 0L) return false
         return try {
             val group = module.getRemotePreferences(Remote.GROUP)
-            group.registerOnSharedPreferenceChangeListener { _, _ -> cached = null }
+            val changeListener =
+                SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> cached = null }
+            group.registerOnSharedPreferenceChangeListener(changeListener)
+            listener = changeListener
             prefs = group
             available = true
             true
@@ -43,6 +51,23 @@ internal object RemoteConfig {
     }
 
     fun isAvailable(): Boolean = available
+
+    /** Detaches from the framework; called on the old generation before a hot reload. */
+    fun release() {
+        val current = prefs
+        val changeListener = listener
+        if (current != null && changeListener != null) {
+            try {
+                current.unregisterOnSharedPreferenceChangeListener(changeListener)
+            } catch (t: Throwable) {
+                // The framework may have dropped the view already; nothing to clean up then.
+            }
+        }
+        listener = null
+        prefs = null
+        available = false
+        cached = null
+    }
 
     /** Current configuration; built-in defaults while the framework has nothing stored yet. */
     fun settings(): CarrierSettings {
