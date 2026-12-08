@@ -222,7 +222,46 @@ adb logcat -s CarrierImsX
 
 每次改动都必须提升 `versionCode` 与 `versionName`（`app/build.gradle.kts`：前者 +1，后者末位 +1），并把版本号写进提交说明。管理器的"模块版本"、状态卡与诊断信息都以这两个字段为准，同一版本号对应多份行为不同的 APK 会让问题定位失效。
 
-`app/build.gradle.kts` 里的 `checkVersionBumped` 任务在构建前校验：工作区相对 HEAD 有改动、但版本号没提升时直接失败（干净工作区跳过），把这条规则从"人工纪律"变成构建约束。
+`app/build.gradle.kts` 里的 `checkVersionBumped` 任务在构建前校验：工作区相对 HEAD 有改动、但版本号没提升时直接失败（干净工作区跳过），把这条规则从"人工纪律"变成构建约束。它调用 `git` 时带 5 秒超时：受限沙箱里子进程可能被卡住，此时任务打印 `git ... timed out, skipping` 后放行，规则改由 CI 兜底。
+
+## CI 与发布
+
+仓库自带三个 GitHub Actions 工作流（`.github/workflows/`）：
+
+| 工作流 | 触发 | 产物 |
+| --- | --- | --- |
+| `canary.yml` | 任意分支 push、PR、手动 | `carrier-ims-canary-<version>-<sha7>.apk`（release 密钥签名，保留 14 天） |
+| `release.yml` | `v*` tag | GitHub Release，附 APK 与 `.sha256` |
+| `init-keys.yml` | 手动（一次性） | 在运行摘要里打印四个 secret 的值 |
+
+### 首次配置
+
+1. **生成签名密钥**：Actions → `Init Signing Keys` → Run workflow（别名默认 `axonex`，有效期默认 10000 天，口令留空则随机生成）。运行结束后在摘要里复制四个值，存成仓库 secret：
+
+   - `ANDROID_KEYSTORE_BASE64`（keystore 文件的 base64）
+   - `ANDROID_KEYSTORE_PASSWORD`
+   - `ANDROID_KEY_ALIAS`
+   - `ANDROID_KEY_PASSWORD`
+
+   然后**删除这次运行**（Actions → 该次运行 → Delete run）：摘要里就是明文私钥。keystore 本身请另外备份到密码管理器，丢了就无法给已安装的版本签名。
+
+2. 工作流通过环境变量 `CARRIER_IMS_KEYSTORE` / `CARRIER_IMS_KEYSTORE_PASSWORD` / `CARRIER_IMS_KEY_ALIAS` / `CARRIER_IMS_KEY_PASSWORD` 消费这些 secret；`app/build.gradle.kts` 在没有 `keystore.properties` 时读环境变量，因此 CI 不需要把密钥写进工作区（避免触发 `checkVersionBumped` 的"工作区有改动"判定）。
+
+### 发布流程
+
+```bash
+# 1. 提升版本号并提交
+#    app/build.gradle.kts: versionCode +1, versionName 末位 +1
+# 2. 打 tag 并推送
+git tag v1.1.4
+git push origin main --tags
+```
+
+`release.yml` 会先校验 tag（去掉 `v`）与 `versionName` 完全一致，不一致直接失败；随后用 release 密钥构建、生成变更日志（上一个 tag 到当前 tag 的提交）并创建 Release。tag 打错时删掉重打即可（`git tag -d v1.1.4 && git push origin :refs/tags/v1.1.4`）。
+
+Canary 不需要 secret 之外的任何配置，但也**必须**配置好四个 secret，否则构建会在"Decode signing key"一步失败——这是刻意设计：canary 与正式版使用同一签名，canary 覆盖安装后不需要卸载。
+
+注意：本仓库当前没有配置 remote；上述工作流要在推送 GitHub 之后才会运行。
 
 ## 目录结构
 

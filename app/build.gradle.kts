@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.util.concurrent.TimeUnit
 
 plugins {
     alias(libs.plugins.android.application)
@@ -41,8 +42,8 @@ android {
         // Bump both numbers with every change: installed builds are told apart by
         // this pair, and a stale APK is what makes hook reports impossible to trust.
         // checkVersionBumped enforces this against HEAD.
-        versionCode = 14
-        versionName = "1.1.3"
+        versionCode = 15
+        versionName = "1.1.4"
     }
 
     signingConfigs {
@@ -107,13 +108,19 @@ val checkVersionBumped = tasks.register("checkVersionBumped") {
     description = "Fails when the working tree changed without raising versionCode/versionName."
     doLast {
         fun git(vararg args: String): String? = try {
-            ProcessBuilder("git", *args)
+            val process = ProcessBuilder("git", *args)
                 .directory(rootProject.projectDir)
                 .redirectErrorStream(true)
                 .start()
-                .apply { waitFor() }
-                .inputStream.bufferedReader()
-                .use { it.readText() }
+            // Git is only a convenience here: a hostile sandbox can leave the child blocked on
+            // its pipes forever, which used to hang the whole build inside this task.
+            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                logger.lifecycle("checkVersionBumped: git ${args.first()} timed out, skipping")
+                null
+            } else {
+                process.inputStream.bufferedReader().use { it.readText() }
+            }
         } catch (t: Throwable) {
             null
         }

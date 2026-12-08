@@ -1,0 +1,47 @@
+name: Init Signing Keys
+
+# One-shot workflow: generates the Android signing keystore online so no private key ever has to
+# exist on a contributor machine. It prints the four values the canary/release workflows read from
+# repository secrets, then the run must be deleted: the step summary holds the private key.
+#
+# Run it once (Actions → Init Signing Keys → Run workflow), copy the four values into
+# Settings → Secrets and variables → Actions, then delete the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      alias:
+        description: 'Key alias'
+        required: false
+        default: 'axonex'
+      validity:
+        description: 'Validity in days'
+        required: false
+        default: '10000'
+      password:
+        description: 'Password for both store and key (empty = random hex)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  init-keys:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Generate keystore and print secrets
+        env:
+          KEY_ALIAS: ${{ inputs.alias }}
+          VALIDITY: ${{ inputs.validity }}
+          KEY_PASSWORD: ${{ inputs.password }}
+        run: bash scripts/init-signing-keys.sh

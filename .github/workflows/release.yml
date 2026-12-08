@@ -1,0 +1,113 @@
+name: Release
+
+# A tag decides a release: v<versionName> must match app/build.gradle.kts, otherwise the run
+# fails before building. The APK is signed with the same release key the canary build uses and
+# is attached to the GitHub release together with its SHA-256.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "platform-tools" > /dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify tag against versionName
+        run: |
+          VERSION="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*versionName *= *"([^"]+)".*/\1/')"
+          TAG="${GITHUB_REF_NAME#v}"
+          echo "tag=$TAG versionName=$VERSION"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match versionName ${VERSION} in app/build.gradle.kts"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Decode signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing; run the Init Signing Keys workflow first"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
+          echo "CARRIER_IMS_KEYSTORE=$RUNNER_TEMP/signing/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        env:
+          CARRIER_IMS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CARRIER_IMS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CARRIER_IMS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Package release
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          OUT="carrier-ims-for-pixel-xposed-${VERSION}.apk"
+          cp "$APK" "$OUT"
+          SHA="$(sha256sum "$OUT" | cut -d' ' -f1)"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+          echo "$SHA  $OUT" > "$OUT.sha256"
+
+      - name: Compose release notes
+        run: |
+          PREVIOUS="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          if [ -n "$PREVIOUS" ]; then RANGE="${PREVIOUS}..${GITHUB_REF_NAME}"; else RANGE="${GITHUB_REF_NAME}"; fi
+          CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*versionCode *= *([0-9]+).*/\1/')"
+          {
+            echo "## 变更"
+            echo ""
+            git log "$RANGE" --no-merges --pretty=format:'- %s (`%h`)'
+            echo ""
+            echo "## 安装包"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| 版本 | \`${VERSION} (${CODE})\` |"
+            echo "| 提交 | \`$(git rev-parse --short HEAD)\` |"
+            echo "| SHA-256 | \`${SHA}\` |"
+            echo "| 签名 | release keystore（与 canary 相同） |"
+            echo ""
+            echo "要求：Android 17（API 37），Xposed 框架支持 libxposed API 102（Vector 2.2+ 等），作用域 \`com.android.phone\` / \`com.android.networkstack\`。"
+          } > release-notes.md
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Carrier IMS for Pixel (xposed) ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            "carrier-ims-for-pixel-xposed-${VERSION}.apk" \
+            "carrier-ims-for-pixel-xposed-${VERSION}.apk.sha256"
