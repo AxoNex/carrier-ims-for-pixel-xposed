@@ -4,7 +4,7 @@
   <p>面向运行 Android 16+ 的 Pixel 设备，通过 Xposed 接管 Pixel 运营商配置读取，一键开启 VoLTE/VoNR/VoWiFi/5G 与补充服务，并自动维持 IMS 注册</p>
 
   [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/AxoNex/carrier-ims-for-pixel-xposed/ci.yml)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/actions)
-  [![Releases](https://img.shields.io/github/v/release/AxoNex/carrier-ims-for-pixel-xposed)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/releases)
+  [![Release](https://img.shields.io/github/v/release/AxoNex/carrier-ims-for-pixel-xposed)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/releases)
   [![License](https://img.shields.io/github/license/AxoNex/carrier-ims-for-pixel-xposed)](LICENSE)
   ![Platform](https://img.shields.io/badge/Platform-Android_16+-yellow)
   ![Device](https://img.shields.io/badge/Device-Pixel_(Tensor)-blue)
