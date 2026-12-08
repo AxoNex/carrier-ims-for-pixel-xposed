@@ -251,7 +251,14 @@ gh secret set ANDROID_KEY_ALIAS           # 值：axonex
 rm release.keystore release.keystore.b64  # 删除本地副本前先备份到密码管理器
 ```
 
-Windows 下用 `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Content release.keystore.b64` 代替 `base64 -w0`。
+Windows 下推荐直接运行仓库自带的脚本，一次完成 keystore、Base64 与四个 secret 的生成（口令由你输入，不回显、不进入命令行参数）：
+
+```bat
+scripts\init-signing-keys.cmd
+:: 可选参数：--alias NAME、--validity DAYS、--out DIR
+```
+
+脚本依次校验口令（6–64 位，允许 `A-Z a-z 0-9` 与 `! @ # $ ^ & * _ - + = ? . / ~`）、生成 4096 位 PKCS12 keystore、打印证书 SHA-256 指纹，并写出 `secrets.txt`（四个 secret 的完整值，UTF-8 无 BOM）。把四个值粘进仓库 Secrets 后立即删除 `secrets.txt`，并把 `release.keystore` 备份到密码管理器。已存在 keystore 时脚本会拒绝覆盖；也可以用环境变量 `CARRIER_STORE_PASS` 预置口令跳过两次交互提示。
 
 **备选：Actions → `Init Signing Keys`**（`mode=generate`）。CI 生成随机口令并直接写入 secrets，口令不会被打印，但也无法再取回；如果之后需要本地签名，只能重新生成密钥（已安装的 APK 将无法升级）。`mode=validate` 用来校验现有四个 secret 能否正确解码并签名，不修改任何内容。
 
