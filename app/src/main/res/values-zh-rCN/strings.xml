@@ -40,6 +40,8 @@
     <string name="feature_ut_summary">开放基于 UT 的呼叫等待、呼叫转移等补充服务</string>
     <string name="feature_captive_portal">网络验证修复</string>
     <string name="feature_captive_portal_summary">替换为可访问的强制门户探测地址，避免网络被标记为受限</string>
+    <string name="feature_ims_monitor">IMS 注册监测</string>
+    <string name="feature_ims_monitor_summary">监测 IMS 注册状态，掉线时请求重新注册（每分钟最多一次）</string>
 
     <string name="threshold_poor">弱</string>
     <string name="threshold_moderate">中</string>
@@ -66,5 +68,11 @@
     <string name="module_status_detail">%1$s %2$s · API %3$d</string>
     <string name="module_error">最近错误：%1$s</string>
     <string name="module_version">版本 %1$s</string>
+    <string name="module_ims_unknown">IMS 注册：等待首次采样</string>
+    <string name="module_ims_state">IMS 注册：%1$s · %2$s</string>
+    <string name="ims_slot_registered">SIM%1$d 已注册</string>
+    <string name="ims_slot_deregistered">SIM%1$d 未注册</string>
+    <string name="ims_slot_unknown">SIM%1$d 状态未知</string>
+    <string name="ims_updated">更新于 %1$s</string>
     <string name="apply_hint">设置会立即推送到通话栈；若仍在使用旧配置，可切换一次飞行模式</string>
 </resources>
