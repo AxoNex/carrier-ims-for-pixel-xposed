@@ -1,47 +1,60 @@
 name: Init Signing Keys
 
-# One-shot workflow: generates the Android signing keystore online so no private key ever has to
-# exist on a contributor machine. It prints the four values the canary/release workflows read from
-# repository secrets, then the run must be deleted: the step summary holds the private key.
+# 一次性初始化 / 校验 release 签名密钥。
 #
-# Run it once (Actions → Init Signing Keys → Run workflow), copy the four values into
-# Settings → Secrets and variables → Actions, then delete the run.
-
+# 安全约束：
+# * 任何口令、keystore 内容都不会出现在日志、运行摘要或构建产物里；
+# * 所有敏感值在 shell 里先 ::add-mask::，误打印也会被替换成 ***；
+# * 临时 keystore 在运行结束时 shred，不上传 artifact；
+# * secret 写入后不可读，因此 CI 永远无法回显口令。
+#
+# 推荐做法（见 README）：在本地生成 keystore，直接到 Settings → Secrets 提交，
+# 密钥完全不经过 Actions。generate 模式把 secrets_token 作为输入，
+# 而 workflow_dispatch 的输入会保留在运行事件中——除非仓库为私有且运行后
+# 立即删除运行记录，否则不要使用它提交密钥。
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'validate = 校验现有 secret；generate = 生成新密钥并写入 secret'
+        required: true
+        default: validate
+        type: choice
+        options:
+          - validate
+          - generate
       alias:
-        description: 'Key alias'
+        description: 'keytool 别名（validate 模式忽略此项，使用 ANDROID_KEY_ALIAS）'
         required: false
-        default: 'axonex'
+        default: axonex
       validity:
-        description: 'Validity in days'
+        description: '有效期，单位天'
         required: false
         default: '10000'
-      password:
-        description: 'Password for both store and key (empty = random hex)'
+      secrets_token:
+        description: '仅 generate 模式需要：具有 secrets 写权限的 PAT（会被掩码）'
         required: false
-        default: ''
 
 permissions:
   contents: read
 
 jobs:
   init-keys:
+    name: ${{ inputs.mode }} release signing key
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - name: Check out
+        uses: actions/checkout@v4
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Generate keystore and print secrets
+      - name: Run the bootstrap
         env:
-          KEY_ALIAS: ${{ inputs.alias }}
-          VALIDITY: ${{ inputs.validity }}
-          KEY_PASSWORD: ${{ inputs.password }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_ALIAS: ${{ inputs.alias }}
+          INPUT_VALIDITY: ${{ inputs.validity }}
+          INPUT_SECRETS_TOKEN: ${{ inputs.secrets_token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: bash scripts/init-signing-keys.sh

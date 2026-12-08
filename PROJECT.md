@@ -232,20 +232,38 @@ adb logcat -s CarrierImsX
 | --- | --- | --- |
 | `canary.yml` | 任意分支 push、PR、手动 | `carrier-ims-canary-<version>-<sha7>.apk`（release 密钥签名，保留 14 天） |
 | `release.yml` | `v*` tag | GitHub Release，附 APK 与 `.sha256` |
-| `init-keys.yml` | 手动（一次性） | 在运行摘要里打印四个 secret 的值 |
+| `init-keys.yml` | 手动（一次性） | 只输出证书元数据（SHA-256、别名、有效期），不显示任何口令 |
 
 ### 首次配置
 
-1. **生成签名密钥**：Actions → `Init Signing Keys` → Run workflow（别名默认 `axonex`，有效期默认 10000 天，口令留空则随机生成）。运行结束后在摘要里复制四个值，存成仓库 secret：
+**推荐：本地生成，直接提交到 Secrets**（密钥不经过 Actions）：
 
-   - `ANDROID_KEYSTORE_BASE64`（keystore 文件的 base64）
-   - `ANDROID_KEYSTORE_PASSWORD`
-   - `ANDROID_KEY_ALIAS`
-   - `ANDROID_KEY_PASSWORD`
+```bash
+keytool -genkeypair -keystore release.keystore -storetype PKCS12 -alias axonex \
+  -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=AxoNex, OU=Carrier IMS for Pixel, O=AxoNex, L=Unknown, ST=Unknown, C=CN"
+base64 -w0 release.keystore > release.keystore.b64
 
-   然后**删除这次运行**（Actions → 该次运行 → Delete run）：摘要里就是明文私钥。keystore 本身请另外备份到密码管理器，丢了就无法给已安装的版本签名。
+gh secret set ANDROID_KEYSTORE_BASE64 < release.keystore.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD   # 交互输入，可加 --body
+gh secret set ANDROID_KEY_PASSWORD
+gh secret set ANDROID_KEY_ALIAS           # 值：axonex
+rm release.keystore release.keystore.b64  # 删除本地副本前先备份到密码管理器
+```
 
-2. 工作流通过环境变量 `CARRIER_IMS_KEYSTORE` / `CARRIER_IMS_KEYSTORE_PASSWORD` / `CARRIER_IMS_KEY_ALIAS` / `CARRIER_IMS_KEY_PASSWORD` 消费这些 secret；`app/build.gradle.kts` 在没有 `keystore.properties` 时读环境变量，因此 CI 不需要把密钥写进工作区（避免触发 `checkVersionBumped` 的"工作区有改动"判定）。
+Windows 下用 `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Content release.keystore.b64` 代替 `base64 -w0`。
+
+**备选：Actions → `Init Signing Keys`**（`mode=generate`）。CI 生成随机口令并直接写入 secrets，口令不会被打印，但也无法再取回；如果之后需要本地签名，只能重新生成密钥（已安装的 APK 将无法升级）。`mode=validate` 用来校验现有四个 secret 能否正确解码并签名，不修改任何内容。
+
+密钥共四个：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。工作流通过环境变量 `CARRIER_IMS_KEYSTORE` / `CARRIER_IMS_KEYSTORE_PASSWORD` / `CARRIER_IMS_KEY_ALIAS` / `CARRIER_IMS_KEY_PASSWORD` 消费它们；`app/build.gradle.kts` 在没有 `keystore.properties` 时读环境变量，因此 CI 不需要把密钥写进工作区（避免触发 `checkVersionBumped` 的"工作区有改动"判定）。
+
+### 密钥安全约束
+
+- 运行摘要只展示证书 SHA-256、keystore SHA-256、别名、主体与有效期，**没有任何口令或 keystore 内容**；
+- 脚本对每个敏感值先执行 `::add-mask::`，即使某处误打印也会被 GitHub 替换成 `***`；
+- 临时 keystore 放在 `$RUNNER_TEMP`，结束时 `shred` 删除，且**不上传任何 artifact**；
+- secrets 写入后值不可再读，CI 无法回显，仓库协作者也看不到；
+- `workflow_dispatch` 的输入会保留在运行事件里（仓库协作者可见），因此**不要**把 keystore、口令或 PAT 当作输入提交；`generate` 模式只在你接受这一点（私有仓库 + 运行后立即删除记录）时使用。
 
 ### 发布流程
 
