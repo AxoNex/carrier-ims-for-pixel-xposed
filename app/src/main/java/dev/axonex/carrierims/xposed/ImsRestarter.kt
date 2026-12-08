@@ -70,6 +70,11 @@ internal object ImsRestarter {
         schedule(module, AFTER_SETTINGS_MS, "settings")
     }
 
+    /** Called by [ImsMonitor] when a subscription lost its registration. */
+    fun onRegistrationLost(module: XposedInterface) {
+        schedule(module, 0L, "watchdog")
+    }
+
     /** True when the two snapshots differ in a way that changes IMS capabilities. */
     fun imsAffectingChanged(old: CarrierSettings, new: CarrierSettings): Boolean =
         Feature.entries.any { it.affectsIms && old.isEnabled(it) != new.isEnabled(it) }

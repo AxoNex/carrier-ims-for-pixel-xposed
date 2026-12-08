@@ -120,6 +120,51 @@ internal object DiagReporter {
         }
     }
 
+    /**
+     * Publishes the latest IMS registration sample for the home screen status line.
+     *
+     * Unlike [report] this is state, not history: a sample that arrives before the host
+     * package is known is dropped, because the next poll publishes the newer value anyway.
+     */
+    fun publishState(state: String) {
+        val target = authority ?: return
+        executor.execute {
+            val context = clientContext() ?: return@execute
+            val extras = Bundle().apply {
+                putLong(DiagProvider.EXTRA_TIME, System.currentTimeMillis())
+                putString(DiagProvider.EXTRA_STATE, state)
+                putString(DiagProvider.EXTRA_PROCESS, processName)
+                putInt(DiagProvider.EXTRA_PID, Process.myPid())
+            }
+            try {
+                context.contentResolver.call(
+                    Uri.parse("content://$target"),
+                    DiagProvider.METHOD_STATUS,
+                    null,
+                    extras,
+                )
+            } catch (t: Throwable) {
+                logFailure(t)
+            }
+        }
+    }
+
+    /** Context of the host package, or null when it is not known yet / cannot be created. */
+    private fun clientContext(): Context? {
+        if (hostPackage.isEmpty()) return null
+        val base = ContextHolder.obtain(null)
+        if (base == null) {
+            logFailure(null)
+            return null
+        }
+        return try {
+            base.createPackageContext(hostPackage, Context.CONTEXT_IGNORE_SECURITY)
+        } catch (t: Throwable) {
+            logFailure(t)
+            null
+        }
+    }
+
     private fun logFailure(t: Throwable?) {
         val now = System.currentTimeMillis()
         if (now - lastFailureLoggedAt <= 60_000L) return

@@ -94,6 +94,12 @@ enum class Feature(
         summaryRes = R.string.feature_captive_portal_summary,
         defaultEnabled = false,
     ),
+    IMS_MONITOR(
+        id = "ims_monitor",
+        titleRes = R.string.feature_ims_monitor,
+        summaryRes = R.string.feature_ims_monitor_summary,
+        defaultEnabled = true,
+    ),
     ;
 
     companion object {

@@ -37,6 +37,15 @@ class DiagProvider : ContentProvider() {
                 DiagStore.get(context).clear()
                 return null
             }
+
+            METHOD_STATUS -> {
+                if (extras == null) return null
+                ImsStatusStore.get(context).publish(
+                    state = extras.getString(EXTRA_STATE).orEmpty(),
+                    time = extras.getLong(EXTRA_TIME, System.currentTimeMillis()),
+                )
+                return null
+            }
         }
         return null
     }
@@ -67,6 +76,11 @@ class DiagProvider : ContentProvider() {
         const val METHOD_EVENT = "event"
 
         const val METHOD_CLEAR = "clear"
+
+        /** Latest IMS registration sample; state replaces the previous one instead of stacking. */
+        const val METHOD_STATUS = "status"
+
+        const val EXTRA_STATE = "state"
 
         const val EXTRA_TIME = "time"
 

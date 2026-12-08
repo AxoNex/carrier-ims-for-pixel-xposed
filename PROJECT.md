@@ -101,6 +101,13 @@ $env:GRADLE_USER_HOME = "C:\path\to\gradle-home"   # 必须是绝对路径（可
 
 `settings.gradle.kts` 会优先使用阿里云镜像（`maven.aliyun.com/repository/{google,public,gradle-plugin}`），本机直连 Maven Central 时单个 POM 需要数秒且连接易被中断，首次构建用镜像可显著加速。产物：`app/build/outputs/apk/debug/app-debug.apk`。
 
+环境注意：若 `$env:GRADLE_USER_HOME` 指向的系统缓存不可写（缺少完整的 9.7.1 发行版时，wrapper 在创建 `gradle-9.7.1-bin.zip.lck` 阶段会失败并提示拒绝访问），构建前改用工作区里的共享缓存：
+
+```powershell
+$env:GRADLE_USER_HOME = "<workspace>/.build-env/gradle-home"
+.\gradlew.bat :app:assembleDebug :app:assembleRelease --no-daemon
+```
+
 构建工具链：AGP 9.4.0 + Gradle 9.7.1 + JDK 21，`compileSdk = 37` 且 `compileSdkMinor = 2`——miuix 带入的 Compose 1.13 在 AAR metadata 里硬性要求 compileSdk 37.2，低于此值 `checkDebugAarMetadata` 会直接失败，因此不能用 AGP 8.x。
 
 每次改动都要同时提升 `app/build.gradle.kts` 里的 `versionCode` 与 `versionName`（前者 +1，后者末位 +1）再重新构建：管理器里加载的可能是旧包，版本号是判断"设备上跑的是不是我刚构建的那一版"的唯一依据。
@@ -158,6 +165,14 @@ adb logcat -s CarrierImsX
 
 日志里能看到的形态：`ims-kick(provisioning subId=4) phoneId=0: updateImsServiceConfig`。
 
+### IMS 注册监测与状态显示
+
+`xposed/ImsMonitor.kt` 在 `com.android.phone` 里每 15 秒采样一次每个活跃订阅的注册状态（启动 4 秒后首采），独立守护线程，只读，不经过 carrier config 读取路径。探测按候选顺序反射 `TelephonyManager.isImsRegistered(subId)` → 无参版本 → `PhoneFactory.getPhone(slot).isImsRegistered()`，命中后记住可用策略，全部失败就如实报 `unknown`。
+
+- **状态显示**：采样结果经诊断 provider 的 `call("status", ...)` 推给 App，首页模块卡显示 `IMS registration: SIM1 registered · updated 08:12`；打开首页时通过远程偏好 `status.ping` 请求一次即时采样，不必等下一个轮询周期。
+- **看门狗（开关 `IMS registration watchdog`，默认开）**：某张卡从「已注册」掉到「未注册」时触发一次重新注册，60 秒内最多一次（复用 `ImsRestarter` 的 kick 入口）；开机首次注册仍交给 provisioning kick，两路不竞争。
+- 日志形态：`ims-monitor: registration lost on slot(s) 0, asking the IMS stack to register again`；同时写入诊断事件 `ims-monitor`。
+
 热重载由框架驱动，模块侧做了三件事：
 
 1. `module.prop` 里 `autoHotReload=true`（API 102 起支持），App 升级时框架自动触发，也可以用管理器的"重载"或 `XposedService.hotReloadModule(target, extras, callback)` 手动触发；
@@ -197,6 +212,10 @@ adb logcat -s CarrierImsX
 没再读过配置；两者都有但通话仍不通，则问题在 carrier config 能力位之外（IMS 栈自身），需要
 继续向上接管。
 
+## 版本号
+
+每次改动都必须提升 `versionCode` 与 `versionName`（`app/build.gradle.kts`），并把版本号写进提交说明。管理器的"模块版本"、状态卡与诊断信息都以这两个字段为准，同一版本号对应多份行为不同的 APK 会让问题定位失效。
+
 ## 目录结构
 
 ```
@@ -204,7 +223,7 @@ app/src/main/java/dev/axonex/carrierims/
 ├── CarrierImsApplication.kt        # 注册 XposedServiceHelper 监听、绑定 SettingsStore
 ├── settings/                       # 配置模型、远程偏好映射、SharedPreferences 镜像、阈值
 ├── ui/                             # miuix 界面（主题、主页、阈值页）
-└── xposed/                         # 注入侧：入口、RemoteConfig、carrier config hook、设置读取 hook、IMS provisioning
+└── xposed/                         # 注入侧：入口、RemoteConfig、carrier config hook、设置读取 hook、IMS provisioning、IMS 重启与注册监测
 app/src/main/resources/META-INF/xposed/
 ├── java_init.list                  # 入口类
 ├── module.prop                     # min/target API 102，staticScope，autoHotReload

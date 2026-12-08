@@ -40,6 +40,8 @@
     <string name="feature_ut_summary">Advertise call waiting, forwarding and other SS over UT</string>
     <string name="feature_captive_portal">Network validation fix</string>
     <string name="feature_captive_portal_summary">Use reachable captive portal probe URLs so the network is not reported as limited</string>
+    <string name="feature_ims_monitor">IMS registration watchdog</string>
+    <string name="feature_ims_monitor_summary">Watch the IMS registration and ask the stack to register again after it drops (at most once a minute)</string>
 
     <string name="threshold_poor">Poor</string>
     <string name="threshold_moderate">Moderate</string>
@@ -66,5 +68,11 @@
     <string name="module_status_detail">%1$s %2$s · API %3$d</string>
     <string name="module_error">Last error: %1$s</string>
     <string name="module_version">Version %1$s</string>
+    <string name="module_ims_unknown">IMS registration: waiting for the first sample</string>
+    <string name="module_ims_state">IMS registration: %1$s · %2$s</string>
+    <string name="ims_slot_registered">SIM%1$d registered</string>
+    <string name="ims_slot_deregistered">SIM%1$d not registered</string>
+    <string name="ims_slot_unknown">SIM%1$d state unknown</string>
+    <string name="ims_updated">updated %1$s</string>
     <string name="apply_hint">Changes are pushed to the telephony stack immediately; if it keeps the old config, toggle airplane mode</string>
 </resources>

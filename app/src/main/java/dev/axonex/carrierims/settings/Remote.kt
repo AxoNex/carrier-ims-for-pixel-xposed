@@ -22,6 +22,12 @@ object Remote {
     /** Monotonic stamp: lets both sides notice that the configuration actually changed. */
     const val KEY_VERSION = "version"
 
+    /**
+     * Stamp written by the settings UI when it wants a fresh IMS status sample. The value
+     * itself is only a timestamp; the injected side reacts to the write, not to the number.
+     */
+    const val KEY_STATUS_PING = "status.ping"
+
     private const val FEATURE_PREFIX = "feature."
     private const val THRESHOLD_PREFIX = "threshold."
 

@@ -13,19 +13,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.axonex.carrierims.BuildConfig
 import dev.axonex.carrierims.R
+import dev.axonex.carrierims.diag.ImsStatus
+import dev.axonex.carrierims.diag.ImsStatusStore
 import dev.axonex.carrierims.settings.CarrierSettings
 import dev.axonex.carrierims.settings.Feature
 import dev.axonex.carrierims.settings.FrameworkState
 import dev.axonex.carrierims.settings.NrThresholds
 import dev.axonex.carrierims.settings.SettingsStore
 import dev.axonex.carrierims.xposed.CarrierImsModule
+import dev.axonex.carrierims.xposed.ImsStatusProbe
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -96,6 +103,8 @@ fun MainScreen(
             item(key = "misc_header") { SmallTitle(stringResource(R.string.section_misc)) }
             item(key = "misc_card") {
                 Card(cardModifier()) {
+                    FeatureRow(Feature.IMS_MONITOR, settings, store)
+                    HorizontalDivider()
                     FeatureRow(Feature.LTE_AS_4G, settings, store)
                     HorizontalDivider()
                     FeatureRow(Feature.CAPTIVE_PORTAL, settings, store)
@@ -138,11 +147,15 @@ private fun FeatureRow(
 @Composable
 private fun ModuleCard(store: SettingsStore) {
     val framework by store.framework.collectAsStateWithLifecycle()
+    val imsStatus by ImsStatusStore.get(LocalContext.current).status.collectAsStateWithLifecycle()
 
     // The framework service can be bound after the activity is created (and the set of
     // injected processes changes when com.android.phone restarts), so poll the status while
     // the screen is visible instead of trusting the value captured at bind time.
     LaunchedEffect(Unit) {
+        // One sample request per visit: the injected side polls on its own afterwards, but a
+        // status line that is up to a minute old would look wrong on a fresh open.
+        store.requestImsStatusRefresh()
         while (true) {
             store.refreshFramework()
             delay(5_000)
@@ -202,11 +215,41 @@ private fun ModuleCard(store: SettingsStore) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
+            text = imsSummary(imsStatus),
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
             text = stringResource(R.string.module_version, BuildConfig.VERSION_NAME),
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
         )
     }
+}
+
+/** "IMS registration: SIM1 registered · updated 08:12" or the waiting hint. */
+@Composable
+private fun imsSummary(status: ImsStatus?): String {
+    if (status == null || status.slots.isEmpty()) {
+        return stringResource(R.string.module_ims_unknown)
+    }
+    val slots = status.slots.sortedBy { it.slot }.map { slot ->
+        stringResource(
+            when (slot.state) {
+                ImsStatusProbe.REGISTERED -> R.string.ims_slot_registered
+                ImsStatusProbe.DEREGISTERED -> R.string.ims_slot_deregistered
+                else -> R.string.ims_slot_unknown
+            },
+            slot.slot + 1,
+        )
+    }
+    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(status.time))
+    return stringResource(
+        R.string.module_ims_state,
+        slots.joinToString(" · "),
+        stringResource(R.string.ims_updated, time),
+    )
 }
 
 @Composable

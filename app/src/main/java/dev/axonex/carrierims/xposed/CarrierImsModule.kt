@@ -54,8 +54,14 @@ class CarrierImsModule : XposedModule() {
             } else {
                 null
             }
-        val bound = RemoteConfig.bind(this, onImsSettingsChanged)
+        val bound = RemoteConfig.bind(this, onImsSettingsChanged) {
+            // The home screen asks for a fresh sample when it is opened.
+            ImsMonitor.refreshNow("ui")
+        }
         DiagReporter.init(this, processName)
+        if (processName == PHONE_PACKAGE) {
+            ImsMonitor.start(this)
+        }
         DiagReporter.report("module-loaded", describeFramework())
         // Everything below is written to the framework log (visible in the manager's log page)
         // as well as to logcat, so the module can be diagnosed without a computer attached.
@@ -142,6 +148,7 @@ class CarrierImsModule : XposedModule() {
         trace(Log.INFO, "hot reload preparing in '$processName'")
         ImsProvisioning.shutdownAll()
         ImsRestarter.shutdownAll()
+        ImsMonitor.shutdown()
         RemoteConfig.release()
         true
     } catch (t: Throwable) {
@@ -165,7 +172,12 @@ class CarrierImsModule : XposedModule() {
             } else {
                 null
             }
-        val bound = RemoteConfig.bind(this, onImsSettingsChanged)
+        val bound = RemoteConfig.bind(this, onImsSettingsChanged) {
+            ImsMonitor.refreshNow("ui")
+        }
+        if (processName == PHONE_PACKAGE) {
+            ImsMonitor.start(this)
+        }
         val handles = param.oldHookHandles
         val loader = handles.firstOrNull()?.executable?.declaringClass?.classLoader
         var refreshed = CarrierConfigHook(this, processName).reconcile(handles, loader)

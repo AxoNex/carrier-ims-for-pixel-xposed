@@ -1,6 +1,7 @@
 package dev.axonex.carrierims.settings
 
 import android.content.Context
+import android.os.SystemClock
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,9 @@ class SettingsStore private constructor(context: Context) {
 
     @Volatile
     private var service: XposedService? = null
+
+    @Volatile
+    private var lastStatusPingAt = 0L
 
     /** Called from `Application.onServiceBind`. */
     fun attach(service: XposedService) {
@@ -92,6 +96,27 @@ class SettingsStore private constructor(context: Context) {
         commit(_state.value.withThresholds(NrThresholds.Default))
     }
 
+    /**
+     * Asks the injected process for a fresh IMS status sample.
+     *
+     * The write lands in the same remote preferences group the module already listens to;
+     * the module reacts to the key, never to the value. Throttled because the screen polls
+     * the framework status every few seconds, while one sample is enough per open.
+     */
+    fun requestImsStatusRefresh() {
+        val service = service ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastStatusPingAt < PING_INTERVAL_MS) return
+        lastStatusPingAt = now
+        try {
+            service.getRemotePreferences(Remote.GROUP).edit()
+                .putLong(Remote.KEY_STATUS_PING, System.currentTimeMillis())
+                .apply()
+        } catch (t: Throwable) {
+            _framework.value = _framework.value.copy(error = t.message ?: t.javaClass.simpleName)
+        }
+    }
+
     private fun commit(next: CarrierSettings) {
         synchronized(LOCK) {
             val stamped = next.stamped()
@@ -134,6 +159,8 @@ class SettingsStore private constructor(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "carrier_settings"
+
+        private const val PING_INTERVAL_MS = 10_000L
 
         private val LOCK = Any()
 

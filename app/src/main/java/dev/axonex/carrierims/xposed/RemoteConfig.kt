@@ -35,11 +35,13 @@ internal object RemoteConfig {
      *
      * [onImsSettingsChanged] is invoked when the framework pushes a preferences change that
      * flips an IMS-relevant switch; the caller uses it to make the IMS stack register again.
-     * The callback runs on the framework's listener thread and must only hand work off.
+     * [onStatusRefresh] is invoked when the settings UI asks for a fresh IMS status sample.
+     * Both callbacks run on the framework's listener thread and must only hand work off.
      */
     fun bind(
         module: XposedModule,
         onImsSettingsChanged: ((CarrierSettings, CarrierSettings) -> Unit)? = null,
+        onStatusRefresh: (() -> Unit)? = null,
     ): Boolean {
         if (prefs != null) return true
         val apiVersion = module.apiVersion
@@ -64,20 +66,24 @@ internal object RemoteConfig {
         return try {
             val group = module.getRemotePreferences(Remote.GROUP)
             val changeListener =
-                SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                    // The snapshot is invalidated either way; only a change the user can see
-                    // (the switch actually flipped) triggers an IMS restart.
-                    val previous = cached
-                    cached = null
-                    if (previous != null && onImsSettingsChanged != null) {
-                        try {
-                            val current = Remote.read(group)
-                            if (ImsRestarter.imsAffectingChanged(previous, current)) {
-                                onImsSettingsChanged(previous, current)
+                SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == Remote.KEY_STATUS_PING) {
+                        onStatusRefresh?.invoke()
+                    } else {
+                        // The snapshot is invalidated either way; only a change the user can
+                        // see (the switch actually flipped) triggers an IMS restart.
+                        val previous = cached
+                        cached = null
+                        if (previous != null && onImsSettingsChanged != null) {
+                            try {
+                                val current = Remote.read(group)
+                                if (ImsRestarter.imsAffectingChanged(previous, current)) {
+                                    onImsSettingsChanged(previous, current)
+                                }
+                            } catch (t: Throwable) {
+                                // A half-written bundle must not break the notification path;
+                                // the next carrier config read decodes it again and retries.
                             }
-                        } catch (t: Throwable) {
-                            // A half-written bundle must not break the notification path; the
-                            // next carrier config read decodes it again and retries.
                         }
                     }
                 }
