@@ -253,11 +253,17 @@ adb logcat -s CarrierImsX
 # 1. 提升版本号并提交
 #    app/build.gradle.kts: versionCode +1, versionName 末位 +1
 # 2. 打 tag 并推送
-git tag v1.1.4
+git tag v1.1.6
 git push origin main --tags
 ```
 
-`release.yml` 会先校验 tag（去掉 `v`）与 `versionName` 完全一致，不一致直接失败；随后用 release 密钥构建、生成变更日志（上一个 tag 到当前 tag 的提交）并创建 Release。tag 打错时删掉重打即可（`git tag -d v1.1.4 && git push origin :refs/tags/v1.1.4`）。
+`release.yml` 会先校验 tag（去掉 `v`）与 `versionName` 完全一致，不一致直接失败；随后用 release 密钥构建、生成变更日志并创建 Release。Release notes 的结构与参考模板一致：
+
+- **模块信息**表：版本（versionName + versionCode）、APK 文件名、SHA-256、提交链接、签名方式、目标环境；
+- **Changelog**：上一个 tag 到当前 tag 的全部提交，每条为 ``[`<短哈希>`](提交链接) <提交标题>``，从新到旧；
+- **Full Changelog**：有上一个 tag 时是 `compare/<上一 tag>...<当前 tag>` 的对比链接，首个 Release 没有上一个 tag 时退化为 `/commits/<当前 tag>` 并按全部提交生成。
+
+生成结果同时写入 Actions 运行摘要。tag 打错时删掉重打即可（`git tag -d v1.1.4 && git push origin :refs/tags/v1.1.4`）。
 
 Canary 不需要 secret 之外的任何配置，但也**必须**配置好四个 secret，否则构建会在"Decode signing key"一步失败——这是刻意设计：canary 与正式版使用同一签名，canary 覆盖安装后不需要卸载。
 

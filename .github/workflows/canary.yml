@@ -1,29 +1,32 @@
 name: Canary
 
-# Every push builds a canary APK with the release signing key; the artifact is what a tester
-# installs to check the exact commit. Version numbers are not changed here: the APK keeps the
-# versionName/versionCode committed in app/build.gradle.kts, and the run summary carries the
-# short commit hash so two canaries of the same version cannot be confused.
-
+# 每次 push（任意分支）、PR 与手动触发都会构建一次带 release 签名的 Canary APK。
+# 需要 4 个 secret：ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD /
+# ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD（由 Init Signing Keys 工作流生成）。
 on:
   push:
-    branches: ['**']
+    branches:
+      - '**'
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# 同一分支只有最新一次构建继续，旧任务自动取消
 concurrency:
   group: canary-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   canary:
+    name: Build canary
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - name: Check out
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -34,57 +37,76 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install SDK packages
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Install required Android packages
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager --install "platforms;android-37.0" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools" > /dev/null
+          # 平台包名以 SDK 的 package.xml 为准：android-37.0 与 android-37.2 是两个独立包
+          sdkmanager --install \
+            "platforms;android-37.0" \
+            "platforms;android-37.2" \
+            "build-tools;37.0.0" \
+            "platform-tools"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode signing key
+      - name: Decode the release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing; run the Init Signing Keys workflow first"
-            exit 1
-          fi
+          # 缺 secret 直接失败：Canary 与 release 必须使用同一把签名，不能静默退化成 debug 签名
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::secret ${name} is not configured; run the Init Signing Keys workflow first"
+              exit 1
+            fi
+          done
           mkdir -p "$RUNNER_TEMP/signing"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
-          echo "CARRIER_IMS_KEYSTORE=$RUNNER_TEMP/signing/release.keystore" >> "$GITHUB_ENV"
+          echo "${KEYSTORE_BASE64}" | base64 --decode > "$RUNNER_TEMP/signing/release.keystore"
+          # 通过环境变量交给 Gradle，keystore 不落进工作区（否则会触发 checkVersionBumped 的"工作区有改动"判定）
+          {
+            echo "CARRIER_IMS_KEYSTORE=$RUNNER_TEMP/signing/release.keystore"
+            echo "CARRIER_IMS_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}"
+            echo "CARRIER_IMS_KEY_ALIAS=${KEY_ALIAS}"
+            echo "CARRIER_IMS_KEY_PASSWORD=${KEY_PASSWORD}"
+          } >> "$GITHUB_ENV"
 
-      - name: Build release APK
-        env:
-          CARRIER_IMS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          CARRIER_IMS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          CARRIER_IMS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Build the signed APK
         run: ./gradlew --no-daemon assembleRelease
 
-      - name: Package artifact and summarize
+      - name: Package the canary APK
         run: |
-          VERSION="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*versionName *= *"([^"]+)".*/\1/')"
-          CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*versionCode *= *([0-9]+).*/\1/')"
-          SHORT="$(git rev-parse --short HEAD)"
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
           APK="app/build/outputs/apk/release/app-release.apk"
-          OUT="carrier-ims-canary-${VERSION}-${SHORT}.apk"
-          cp "$APK" "$OUT"
-          SHA="$(sha256sum "$OUT" | cut -d' ' -f1)"
+          test -f "$APK"
+          TARGET="carrier-ims-canary-${VERSION}-${GITHUB_SHA::7}.apk"
+          cp "$APK" "$TARGET"
+          SHA=$(sha256sum "$TARGET" | cut -d' ' -f1)
+          echo "${SHA}  ${TARGET}" > "${TARGET}.sha256"
           {
             echo "## Canary 构建"
             echo ""
-            echo "| 项目 | �?|"
+            echo "| 项目 | 值 |"
             echo "| --- | --- |"
-            echo "| 版本 | \`${VERSION} (${CODE})\` |"
-            echo "| 提交 | \`${SHORT}\` |"
-            echo "| 产物 | \`${OUT}\` |"
+            echo "| 模块版本 | \`${VERSION} (${CODE})\` |"
+            echo "| 提交 | [\`${GITHUB_SHA::7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) |"
+            echo "| 分支 | \`${GITHUB_REF_NAME}\` |"
             echo "| SHA-256 | \`${SHA}\` |"
-            echo "| 签名 | release keystore（与正式版相同） |"
+            echo "| 签名 | release keystore |"
+            echo "| 产物 | \`${TARGET}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload canary APK
+      - name: Upload the canary APK
         uses: actions/upload-artifact@v4
         with:
           name: carrier-ims-canary
-          path: carrier-ims-canary-*.apk
+          path: |
+            carrier-ims-canary-*.apk
+            carrier-ims-canary-*.apk.sha256
           retention-days: 14

@@ -42,8 +42,8 @@ android {
         // Bump both numbers with every change: installed builds are told apart by
         // this pair, and a stale APK is what makes hook reports impossible to trust.
         // checkVersionBumped enforces this against HEAD.
-        versionCode = 16
-        versionName = "1.1.5"
+        versionCode = 17
+        versionName = "1.1.6"
     }
 
     signingConfigs {
