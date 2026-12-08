@@ -30,6 +30,9 @@ internal object ImsMonitor {
     /** A watchdog retry must not fight the provisioning kick: at most one per minute. */
     private const val MIN_KICK_INTERVAL_MS = 60_000L
 
+    /** A kick tears the registration down for a moment; do not read that as a new loss. */
+    private const val POST_KICK_SUPPRESS_MS = 30_000L
+
     private val gate = Any()
 
     @Volatile
@@ -110,6 +113,9 @@ internal object ImsMonitor {
         }
         if (!lost) return
         if (!watchdogEnabled()) return
+        // The provisioning kick (or a settings kick) just restarted the IMS stack; the
+        // deregistered sample right after it is expected and must not trigger another kick.
+        if (ImsRestarter.millisSinceLastKick() < POST_KICK_SUPPRESS_MS) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastKickAt < MIN_KICK_INTERVAL_MS) return
         lastKickAt = now

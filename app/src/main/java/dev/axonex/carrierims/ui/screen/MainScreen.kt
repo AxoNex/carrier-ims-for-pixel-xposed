@@ -176,9 +176,12 @@ private fun ModuleCard(store: SettingsStore) {
     // us while this screen exists.
     val context = LocalContext.current
     DisposableEffect(context) {
+        val expectedToken = store.statusToken
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context, intent: Intent) {
                 if (intent.action != DiagChannel.ACTION) return
+                // Any app can send this broadcast; only the injected process knows the token.
+                if (intent.getStringExtra(DiagChannel.EXTRA_TOKEN) != expectedToken) return
                 when (intent.getStringExtra(DiagChannel.EXTRA_TYPE)) {
                     DiagChannel.TYPE_STATUS -> ImsStatusStore.get(receiverContext).publish(
                         intent.getStringExtra(DiagChannel.EXTRA_STATE) ?: "",

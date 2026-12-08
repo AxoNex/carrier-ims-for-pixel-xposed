@@ -38,6 +38,17 @@ internal object DiagReporter {
     @Volatile
     private var lastFailureLoggedAt: Long = 0L
 
+    /**
+     * Echoed in every packet; the receiver drops packets carrying another value. Empty until
+     * the app has stored its token, which happens on first launch and then persists.
+     */
+    @Volatile
+    private var token: String = ""
+
+    fun setToken(value: String) {
+        token = value
+    }
+
     /** The module instance, only used to write failures where the manager can see them. */
     @Volatile
     private var module: XposedInterface? = null
@@ -74,6 +85,7 @@ internal object DiagReporter {
                 setPackage(appPackage)
                 putExtra(DiagChannel.EXTRA_TYPE, DiagChannel.TYPE_STATUS)
                 putExtra(DiagChannel.EXTRA_STATE, sample)
+                putExtra(DiagChannel.EXTRA_TOKEN, token)
                 putExtra(DiagChannel.EXTRA_TIME, System.currentTimeMillis())
             }
             try {
@@ -117,6 +129,7 @@ internal object DiagReporter {
             putExtra(DiagChannel.EXTRA_DETAIL, detail)
             putExtra(DiagChannel.EXTRA_PROCESS, processName)
             putExtra(DiagChannel.EXTRA_PID, Process.myPid())
+            putExtra(DiagChannel.EXTRA_TOKEN, token)
             putExtra(DiagChannel.EXTRA_TIME, System.currentTimeMillis())
         }
         try {

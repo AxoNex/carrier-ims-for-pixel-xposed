@@ -69,21 +69,29 @@ internal object RemoteConfig {
                 SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                     if (key == Remote.KEY_STATUS_PING) {
                         onStatusRefresh?.invoke()
-                    } else {
-                        // The snapshot is invalidated either way; only a change the user can
-                        // see (the switch actually flipped) triggers an IMS restart.
-                        val previous = cached
-                        cached = null
-                        if (previous != null && onImsSettingsChanged != null) {
-                            try {
-                                val current = Remote.read(group)
-                                if (ImsRestarter.imsAffectingChanged(previous, current)) {
-                                    onImsSettingsChanged(previous, current)
-                                }
-                            } catch (t: Throwable) {
-                                // A half-written bundle must not break the notification path;
-                                // the next carrier config read decodes it again and retries.
+                        return@OnSharedPreferenceChangeListener
+                    }
+                    if (key == Remote.KEY_TOKEN) {
+                        // The app rotated (or created) the diagnostics token; the receiver
+                        // drops anything that does not echo the newest value. A fresh sample
+                        // is requested so the status line follows right after the rotation.
+                        DiagReporter.setToken(tokenOf(group))
+                        onStatusRefresh?.invoke()
+                        return@OnSharedPreferenceChangeListener
+                    }
+                    // The snapshot is invalidated either way; only a change the user can
+                    // see (the switch actually flipped) triggers an IMS restart.
+                    val previous = cached
+                    cached = null
+                    if (previous != null && onImsSettingsChanged != null) {
+                        try {
+                            val current = Remote.read(group)
+                            if (ImsRestarter.imsAffectingChanged(previous, current)) {
+                                onImsSettingsChanged(previous, current)
                             }
+                        } catch (t: Throwable) {
+                            // A half-written bundle must not break the notification path;
+                            // the next carrier config read decodes it again and retries.
                         }
                     }
                 }
@@ -91,6 +99,7 @@ internal object RemoteConfig {
             listener = changeListener
             prefs = group
             available = true
+            DiagReporter.setToken(tokenOf(group))
             val entries = try {
                 group.all.size
             } catch (t: Throwable) {
@@ -109,6 +118,12 @@ internal object RemoteConfig {
     }
 
     fun isAvailable(): Boolean = available
+
+    private fun tokenOf(group: SharedPreferences): String = try {
+        group.getString(Remote.KEY_TOKEN, null).orEmpty()
+    } catch (t: Throwable) {
+        ""
+    }
 
     /** Detaches from the framework; called on the old generation before a hot reload. */
     fun release() {

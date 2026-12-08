@@ -35,6 +35,19 @@ class SettingsStore private constructor(context: Context) {
 
     private val local = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val auth = context.getSharedPreferences(AUTH_PREFS_NAME, Context.MODE_PRIVATE)
+
+    /**
+     * Secret the injected process echoes in diagnostics broadcasts. Generated once, then kept
+     * in private storage; the copy in the remote preferences group is what the phone process
+     * reads (also after a reboot, which is why it lives there and not only in memory).
+     */
+    val statusToken: String by lazy {
+        auth.getString(AUTH_KEY_TOKEN, null) ?: java.util.UUID.randomUUID().toString().also {
+            auth.edit().putString(AUTH_KEY_TOKEN, it).apply()
+        }
+    }
+
     private val _state = MutableStateFlow(loadLocal())
     val state: StateFlow<CarrierSettings> = _state.asStateFlow()
 
@@ -52,6 +65,7 @@ class SettingsStore private constructor(context: Context) {
         this.service = service
         refreshFramework()
         adoptRemote(service)
+        publishToken(service)
     }
 
     /** Called from `Application.onServiceDied`. */
@@ -110,7 +124,18 @@ class SettingsStore private constructor(context: Context) {
         lastStatusPingAt = now
         try {
             service.getRemotePreferences(Remote.GROUP).edit()
+                .putString(Remote.KEY_TOKEN, statusToken)
                 .putLong(Remote.KEY_STATUS_PING, System.currentTimeMillis())
+                .apply()
+        } catch (t: Throwable) {
+            _framework.value = _framework.value.copy(error = t.message ?: t.javaClass.simpleName)
+        }
+    }
+
+    private fun publishToken(service: XposedService) {
+        try {
+            service.getRemotePreferences(Remote.GROUP).edit()
+                .putString(Remote.KEY_TOKEN, statusToken)
                 .apply()
         } catch (t: Throwable) {
             _framework.value = _framework.value.copy(error = t.message ?: t.javaClass.simpleName)
@@ -159,6 +184,10 @@ class SettingsStore private constructor(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "carrier_settings"
+
+        private const val AUTH_PREFS_NAME = "diagnostics_auth"
+
+        private const val AUTH_KEY_TOKEN = "token"
 
         private const val PING_INTERVAL_MS = 10_000L
 

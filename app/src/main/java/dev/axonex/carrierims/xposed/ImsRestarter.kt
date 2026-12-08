@@ -79,6 +79,13 @@ internal object ImsRestarter {
     fun imsAffectingChanged(old: CarrierSettings, new: CarrierSettings): Boolean =
         Feature.entries.any { it.affectsIms && old.isEnabled(it) != new.isEnabled(it) }
 
+    /** Milliseconds since the last kick, or [Long.MAX_VALUE] when none ran in this process. */
+    fun millisSinceLastKick(): Long {
+        val last = lastKickAt
+        if (last == 0L) return Long.MAX_VALUE
+        return SystemClock.elapsedRealtime() - last
+    }
+
     /** Stops the worker thread; required before a hot reload may retire this generation. */
     fun shutdownAll() {
         synchronized(gate) {

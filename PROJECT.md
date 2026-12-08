@@ -160,18 +160,22 @@ adb logcat -s CarrierImsX
 
 - **开机路径**：`ImsProvisioning` 成功写入 VoIMS opt-in 后 1.5 秒，对每个有卡的 slot kick 一次；
 - **设置路径**：远程偏好变化且翻转了 `Feature.affectsIms` 的开关时，防抖 2.5 秒后 kick 一次；
-- kick 优先反射调用 `ImsManager.updateImsServiceConfig(context, phoneId, true)`，该方法不存在或失败时退回 `ITelephony.resetIms(slot)`（与原项目磁贴同一入口）；
-- 全局限频 5 秒一次，失败只记 `ims-kick(...)` 日志与诊断事件，不重试、不断数据。
+- kick 优先反射调用 `ImsManager.updateImsServiceConfig(context, phoneId, true)`，该方法不存在或失败时退回 `ITelephony.resetIms(slot)`（与原项目磁贴同一入口）。Android 17 上实测 `updateImsServiceConfig` 不可达，成功路径总是 `resetIms(com.android.internal.telephony.ITelephony)`；
+- 全局限频 5 秒一次；kick 之后 30 秒内的掉线采样不会触发看门狗，避免"kick → 瞬时掉线 → 再 kick"的抖动；
+- 失败只记 `ims-kick(...)` 日志与诊断事件，不重试、不断数据。
 
-日志里能看到的形态：`ims-kick(provisioning subId=4) phoneId=0: updateImsServiceConfig`。
+日志里能看到的形态：`ims-kick(provisioning subId=4) phoneId=0: resetIms(com.android.internal.telephony.ITelephony)`。
 
 ### IMS 注册监测与状态显示
 
 `xposed/ImsMonitor.kt` 在 `com.android.phone` 里每 15 秒采样一次每个活跃订阅的注册状态（启动 4 秒后首采），独立守护线程，只读，不经过 carrier config 读取路径。探测按候选顺序反射 `TelephonyManager.isImsRegistered(subId)` → 无参版本 → `PhoneFactory.getPhone(slot).isImsRegistered()`，命中后记住可用策略，全部失败就如实报 `unknown`。
 
 - **状态显示**：采样结果通过广播（`DiagChannel.ACTION`，`type=status`）发给 App，首页显示 `IMS 注册：SIM1 已注册 · 更新于 08:12`；打开首页时通过 `status.ping` 请求一次即时采样，不必等下一个轮询周期。不用 ContentProvider 是因为 `com.android.phone` 的 uid 不属于本模块包，provider 调用会被 ActivityManager 以调用方包名不匹配拒绝；不用远程偏好是因为注入侧对它只有读权限。
+- **广播鉴权**：广播是导出的，任何应用都能伪造。App 首次启动生成一个随机 token（存私有存储），经远程偏好 `status.token` 交给注入侧；注入侧在每个包里回带该 token，App 只接受匹配的包。token 在框架数据库里持久化，重启后注入侧先读到旧 token，因此重启早期的诊断也能被接受。
 - **看门狗（开关 `IMS 注册监测`，默认开）**：某张卡从「已注册」掉到「未注册」时触发一次重新注册，60 秒内最多一次（复用 `ImsRestarter` 的 kick 入口）；开机首次注册仍交给 provisioning kick，两路不竞争。
 - 日志形态：`ims-monitor: registration lost on slot(s) 0, asking the IMS stack to register again`；同时写入诊断事件 `ims-monitor`。
+
+**注册监测与界面无关**：轮询、看门狗与 kick 全都在 `com.android.phone` 里运行，App 有没有打开都照常工作；App 只决定"能不能看到状态"。关闭首页或杀掉 App 只影响状态行显示，不影响后台的监测与自动重新注册。
 
 **预期时序**：电话进程启动后约 4 秒出现首次采样，之后每 15 秒一次；只有状态变化或打开首页时才会发送新的状态广播（稳定时界面不会每 15 秒抖动）。超过一分钟仍显示「等待首次采样」时，先确认管理器日志里出现 `ims-monitor started`，再确认打开首页时 App 进程在前台（广播只在接收方进程存活时送达）。
 
@@ -198,7 +202,8 @@ adb logcat -s CarrierImsX
 管理器里能看到的日志只有模块生命周期那几行（`loaded into ...`、`package loaded ...`），
 真正关键的那条——「一份被覆写的配置交还给了调用方」——写不进管理器日志页，也不一定能在
 `adb logcat` 里读到。所以注入进程会把事件以广播（action `dev.axonex.carrierims.DIAG`）发给 App，
-由首页的诊断卡展示；广播只在 App 进程存活、首页可见时送达。
+由 App 内部记录（带 token 校验）；广播只在 App 进程存活时送达，因此重启早期的少数事件可能缺失。
+首页只展示 IMS 注册状态行，不再有诊断卡。
 
 | 事件 | 含义 |
 | --- | --- |
@@ -215,7 +220,9 @@ adb logcat -s CarrierImsX
 
 ## 版本号
 
-每次改动都必须提升 `versionCode` 与 `versionName`（`app/build.gradle.kts`），并把版本号写进提交说明。管理器的"模块版本"、状态卡与诊断信息都以这两个字段为准，同一版本号对应多份行为不同的 APK 会让问题定位失效。
+每次改动都必须提升 `versionCode` 与 `versionName`（`app/build.gradle.kts`：前者 +1，后者末位 +1），并把版本号写进提交说明。管理器的"模块版本"、状态卡与诊断信息都以这两个字段为准，同一版本号对应多份行为不同的 APK 会让问题定位失效。
+
+`app/build.gradle.kts` 里的 `checkVersionBumped` 任务在构建前校验：工作区相对 HEAD 有改动、但版本号没提升时直接失败（干净工作区跳过），把这条规则从"人工纪律"变成构建约束。
 
 ## 目录结构
 

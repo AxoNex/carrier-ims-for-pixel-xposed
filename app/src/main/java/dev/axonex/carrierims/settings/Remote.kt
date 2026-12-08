@@ -28,6 +28,13 @@ object Remote {
      */
     const val KEY_STATUS_PING = "status.ping"
 
+    /**
+     * Shared secret for the diagnostics broadcast. The app generates it once and stores it
+     * here; the injected process echoes it in every packet so the receiver can tell our
+     * broadcast from one sent by another app.
+     */
+    const val KEY_TOKEN = "status.token"
+
     private const val FEATURE_PREFIX = "feature."
     private const val THRESHOLD_PREFIX = "threshold."
 
