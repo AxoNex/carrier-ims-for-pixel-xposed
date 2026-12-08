@@ -101,6 +101,9 @@ jobs:
             echo "CARRIER_IMS_KEY_PASSWORD=${KEY_PASSWORD}"
           } >> "$GITHUB_ENV"
 
+      - name: Make the Gradle wrapper executable
+        run: chmod +x gradlew
+
       - name: Build the signed APK
         run: ./gradlew --no-daemon assembleRelease
 
