@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon.svg" width="112" alt="carrier-ims-for-pixel-xposed">
   <h1>Carrier IMS for Pixel (Xposed)</h1>
-  <p>For Pixel devices running Android 16+, this module intercepts Pixel carrier configuration reads via Xposed, enables VoLTE/VoNR/VoWiFi/5G and supplementary services with one tap, and automatically maintains IMS registration</p>
+  <p>For Pixel (Tensor) devices running Android 16+, this module takes over Pixel carrier configuration reading via Xposed, enables VoLTE/VoNR/VoWiFi/5G and supplementary services with one tap, and automatically maintains IMS registration</p>
 
   [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/AxoNex/carrier-ims-for-pixel-xposed/canary.yml)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/actions/workflows/canary.yml)
   [![Release](https://img.shields.io/github/v/release/AxoNex/carrier-ims-for-pixel-xposed)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/releases)
@@ -33,6 +33,11 @@ This project uses [libxposed API](https://github.com/libxposed/api) hooks to cus
 3. Activate the module in the Vector / LSPosed manager
 4. Reboot the device
 5. Open the app and adjust configuration items as needed
+
+## Scope
+- Devices: Pixel Tensor platform (Pixel 6/7/8/9/10, Fold, Tablet)
+- System: Android 16 and above (Android 17 recommended)
+- Languages: Simplified Chinese / English
 
 ## How It Works and Building
 See [PROJECT.md](PROJECT.md)

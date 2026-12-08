@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon.svg" width="112" alt="carrier-ims-for-pixel-xposed">
   <h1>Carrier IMS for Pixel (Xposed)</h1>
-  <p>面向运行 Android 16+ 的 Pixel 设备，通过 Xposed 接管 Pixel 运营商配置读取，一键开启 VoLTE/VoNR/VoWiFi/5G 与补充服务，并自动维持 IMS 注册</p>
+  <p>面向运行 Android 16+ 的 Pixel (Tensor) 设备，通过 Xposed 接管 Pixel 运营商配置读取，一键开启 VoLTE/VoNR/VoWiFi/5G 与补充服务，并自动维持 IMS 注册</p>
 
   [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/AxoNex/carrier-ims-for-pixel-xposed/canary.yml)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/actions/workflows/canary.yml)
   [![Release](https://img.shields.io/github/v/release/AxoNex/carrier-ims-for-pixel-xposed)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/releases)
@@ -33,6 +33,11 @@
 3. 在 Vector / LSPosed 管理器激活模块
 4. 重启设备
 5. 打开 App 按需调整配置项目
+
+## 适用范围
+- 设备: Pixel Tensor 平台（Pixel 6/7/8/9/10、Fold、Tablet）
+- 系统: Android 16 及以上（建议使用 Android 17）
+- 语言：简体中文 / English
 
 ## 原理与构建
 详见 [PROJECT.md](PROJECT.md)
