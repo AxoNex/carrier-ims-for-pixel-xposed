@@ -2,7 +2,6 @@ package dev.axonex.carrierims.settings
 
 import android.content.Context
 import android.os.SystemClock
-import dev.axonex.carrierims.diag.ImsStatusStore
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +32,6 @@ data class FrameworkState(
  * Writes always go to both. On [attach] the newer of the two wins.
  */
 class SettingsStore private constructor(context: Context) {
-
-    private val appContext = context.applicationContext
 
     private val local = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -118,22 +115,6 @@ class SettingsStore private constructor(context: Context) {
         } catch (t: Throwable) {
             _framework.value = _framework.value.copy(error = t.message ?: t.javaClass.simpleName)
         }
-    }
-
-    /**
-     * Reads the latest IMS registration sample the injected phone process wrote into the
-     * remote preferences group. Cheap enough for the screen's few-second poll.
-     */
-    fun loadImsStatus() {
-        val service = service ?: return
-        val status = try {
-            val prefs = service.getRemotePreferences(Remote.GROUP)
-            val sample = prefs.getString(Remote.KEY_STATUS_SAMPLE, null) ?: return
-            sample to prefs.getLong(Remote.KEY_STATUS_TIME, 0L)
-        } catch (t: Throwable) {
-            return
-        }
-        ImsStatusStore.get(appContext).publish(status.first, status.second)
     }
 
     private fun commit(next: CarrierSettings) {

@@ -169,11 +169,11 @@ adb logcat -s CarrierImsX
 
 `xposed/ImsMonitor.kt` 在 `com.android.phone` 里每 15 秒采样一次每个活跃订阅的注册状态（启动 4 秒后首采），独立守护线程，只读，不经过 carrier config 读取路径。探测按候选顺序反射 `TelephonyManager.isImsRegistered(subId)` → 无参版本 → `PhoneFactory.getPhone(slot).isImsRegistered()`，命中后记住可用策略，全部失败就如实报 `unknown`。
 
-- **状态显示**：采样结果写进同一个远程偏好分组（`status.sample` + `status.time`），首页每 5 秒读取一次并显示 `IMS 注册：SIM1 已注册 · 更新于 08:12`；打开首页时通过 `status.ping` 请求一次即时采样，不必等下一个轮询周期。走远程偏好而不是 ContentProvider，是因为 `com.android.phone` 的 uid 不属于本模块包，provider 调用会被 ActivityManager 以调用方包名不匹配拒绝。
+- **状态显示**：采样结果通过广播（`DiagChannel.ACTION`，`type=status`）发给 App，首页显示 `IMS 注册：SIM1 已注册 · 更新于 08:12`；打开首页时通过 `status.ping` 请求一次即时采样，不必等下一个轮询周期。不用 ContentProvider 是因为 `com.android.phone` 的 uid 不属于本模块包，provider 调用会被 ActivityManager 以调用方包名不匹配拒绝；不用远程偏好是因为注入侧对它只有读权限。
 - **看门狗（开关 `IMS 注册监测`，默认开）**：某张卡从「已注册」掉到「未注册」时触发一次重新注册，60 秒内最多一次（复用 `ImsRestarter` 的 kick 入口）；开机首次注册仍交给 provisioning kick，两路不竞争。
 - 日志形态：`ims-monitor: registration lost on slot(s) 0, asking the IMS stack to register again`；同时写入诊断事件 `ims-monitor`。
 
-**预期时序**：电话进程启动后约 4 秒出现首次采样，之后每 15 秒一次；只有状态变化或打开首页时才会写入新样本（稳定时界面不会每 15 秒抖动）。超过一分钟仍显示「等待首次采样」说明注入侧没有样本可写：先确认远程偏好是否已绑定（管理器日志里的 `remote preferences group 'carrier_ims' bound`），再确认 `IMS 注册监测` 开关对应的采样线程是否启动（`ims-monitor started`）。
+**预期时序**：电话进程启动后约 4 秒出现首次采样，之后每 15 秒一次；只有状态变化或打开首页时才会发送新的状态广播（稳定时界面不会每 15 秒抖动）。超过一分钟仍显示「等待首次采样」时，先确认管理器日志里出现 `ims-monitor started`，再确认打开首页时 App 进程在前台（广播只在接收方进程存活时送达）。
 
 热重载由框架驱动，模块侧做了三件事：
 
@@ -197,8 +197,8 @@ adb logcat -s CarrierImsX
 
 管理器里能看到的日志只有模块生命周期那几行（`loaded into ...`、`package loaded ...`），
 真正关键的那条——「一份被覆写的配置交还给了调用方」——写不进管理器日志页，也不一定能在
-`adb logcat` 里读到。所以注入进程会把事件写进 App 自带的诊断通道（导出的
-`${applicationId}.diag` provider，`call("report", ...)` / `call("snapshot", ...)`）：
+`adb logcat` 里读到。所以注入进程会把事件以广播（action `dev.axonex.carrierims.DIAG`）发给 App，
+由首页的诊断卡展示；广播只在 App 进程存活、首页可见时送达。
 
 | 事件 | 含义 |
 | --- | --- |
@@ -207,8 +207,7 @@ adb logcat -s CarrierImsX
 | `hooks-installed-late` | 走了 `onPackageReady` 兜底，说明框架没有派发 `onPackageLoaded` |
 | `override-applied` | **关键**：一次配置读取被覆写并返回（附 subId 与设置版本号） |
 
-首页不再展示诊断卡；需要排查时用 `adb shell` 直接读 provider，或临时在
-`diag/DiagStore` 里打断点/加日志。
+首页不再展示诊断卡的历史记录；需要排查时看启动日志（`adb logcat -s CarrierImsX` 或管理器日志）。
 
 判读：能看到 `hooks-installed` 但始终没有 `override-applied`，说明 hook 装到了别处或目标进程
 没再读过配置；两者都有但通话仍不通，则问题在 carrier config 能力位之外（IMS 栈自身），需要

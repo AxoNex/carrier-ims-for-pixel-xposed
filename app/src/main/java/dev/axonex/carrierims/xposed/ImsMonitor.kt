@@ -88,7 +88,7 @@ internal object ImsMonitor {
         val context = ContextHolder.obtain(null)
         val subscriptions = activeSubscriptions()
         if (subscriptions.isEmpty()) {
-            RemoteConfig.publishStatus("", System.currentTimeMillis())
+            DiagReporter.publishStatus("")
             return
         }
         val states = LinkedHashMap<Int, String>()
@@ -104,9 +104,8 @@ internal object ImsMonitor {
             }
         }
         if (changed || reason != "poll") {
-            RemoteConfig.publishStatus(
+            DiagReporter.publishStatus(
                 states.entries.joinToString(";") { entry -> "${entry.key}:${entry.value}" },
-                System.currentTimeMillis(),
             )
         }
         if (!lost) return

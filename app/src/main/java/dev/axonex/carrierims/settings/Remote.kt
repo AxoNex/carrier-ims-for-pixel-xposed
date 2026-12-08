@@ -28,12 +28,6 @@ object Remote {
      */
     const val KEY_STATUS_PING = "status.ping"
 
-    /** Latest IMS registration sample, written by the injected monitor (`slot:state;...`). */
-    const val KEY_STATUS_SAMPLE = "status.sample"
-
-    /** Wall-clock time of [KEY_STATUS_SAMPLE], so the UI can show how old it is. */
-    const val KEY_STATUS_TIME = "status.time"
-
     private const val FEATURE_PREFIX = "feature."
     private const val THRESHOLD_PREFIX = "threshold."
 

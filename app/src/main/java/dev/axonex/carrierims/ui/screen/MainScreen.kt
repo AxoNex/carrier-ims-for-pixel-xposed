@@ -1,5 +1,9 @@
 package dev.axonex.carrierims.ui.screen
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -18,8 +23,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.ContextCompat
 import dev.axonex.carrierims.BuildConfig
 import dev.axonex.carrierims.R
+import dev.axonex.carrierims.diag.DiagChannel
+import dev.axonex.carrierims.diag.DiagEvent
+import dev.axonex.carrierims.diag.DiagStore
 import dev.axonex.carrierims.diag.ImsStatus
 import dev.axonex.carrierims.diag.ImsStatusStore
 import dev.axonex.carrierims.settings.CarrierSettings
@@ -150,18 +159,50 @@ private fun ModuleCard(store: SettingsStore) {
     val imsStatus by ImsStatusStore.get(LocalContext.current).status.collectAsStateWithLifecycle()
 
     // The framework service can be bound after the activity is created (and the set of
-    // injected processes changes when com.android.phone restarts), so poll the status while
-    // the screen is visible instead of trusting the value captured at bind time.
+    // injected processes changes when com.android.phone restarts), so poll the framework
+    // state while the screen is visible instead of trusting the bind-time value.
     LaunchedEffect(Unit) {
         // One sample request per visit: the injected side polls on its own afterwards, but a
         // status line that is up to a minute old would look wrong on a fresh open.
         store.requestImsStatusRefresh()
-        store.loadImsStatus()
         while (true) {
             store.refreshFramework()
-            store.loadImsStatus()
             delay(5_000)
         }
+    }
+
+    // IMS samples and diagnostics arrive as broadcasts from the injected phone process: it
+    // cannot write our provider or the framework preferences, but a plain broadcast reaches
+    // us while this screen exists.
+    val context = LocalContext.current
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context, intent: Intent) {
+                if (intent.action != DiagChannel.ACTION) return
+                when (intent.getStringExtra(DiagChannel.EXTRA_TYPE)) {
+                    DiagChannel.TYPE_STATUS -> ImsStatusStore.get(receiverContext).publish(
+                        intent.getStringExtra(DiagChannel.EXTRA_STATE) ?: "",
+                        intent.getLongExtra(DiagChannel.EXTRA_TIME, 0L),
+                    )
+                    DiagChannel.TYPE_EVENT -> DiagStore.get(receiverContext).append(
+                        DiagEvent(
+                            time = intent.getLongExtra(DiagChannel.EXTRA_TIME, System.currentTimeMillis()),
+                            pid = intent.getIntExtra(DiagChannel.EXTRA_PID, 0),
+                            event = intent.getStringExtra(DiagChannel.EXTRA_EVENT) ?: "",
+                            detail = intent.getStringExtra(DiagChannel.EXTRA_DETAIL) ?: "",
+                            process = intent.getStringExtra(DiagChannel.EXTRA_PROCESS) ?: "",
+                        ),
+                    )
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(DiagChannel.ACTION),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        onDispose { context.unregisterReceiver(receiver) }
     }
 
     Card(modifier = cardModifier(), insideMargin = PaddingValues(16.dp)) {

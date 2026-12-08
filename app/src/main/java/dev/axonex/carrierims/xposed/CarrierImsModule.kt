@@ -104,9 +104,9 @@ class CarrierImsModule : XposedModule() {
             NETWORK_STACK_PACKAGE, GMS_NETWORK_STACK_PACKAGE -> SettingsGlobalHook(this, processName).install()
             else -> emptyList()
         }
-        // Diagnostics talk to the app through a ContentProvider, and the provider check is
-        // "does this package belong to the calling uid". Injected processes run as the host
-        // app's uid, so the reporter has to build its client context from *this* package.
+        // Diagnostics reach the app as broadcasts: the injected process runs as the host's
+        // uid, so it can neither write our files nor call our provider. `host` is a no-op
+        // kept for source compatibility with the earlier provider channel.
         DiagReporter.host(packageName)
         DiagReporter.report("hooks-installed", "$packageName: ${installed.size} hook(s)")
         if (installed.isNotEmpty()) hookedPackages.add(packageName)

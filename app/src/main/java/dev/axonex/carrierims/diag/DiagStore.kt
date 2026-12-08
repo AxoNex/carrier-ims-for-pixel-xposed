@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Ring buffer of the last [CAPACITY] diagnostic events, persisted in this app's preferences.
  *
- * The provider appends to it from whatever process called, the home screen observes [events].
+ * Broadcasts received from the injected processes append to it, the home screen observes [events].
  */
 class DiagStore private constructor(context: Context) {
 

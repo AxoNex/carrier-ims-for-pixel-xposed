@@ -147,45 +147,102 @@ internal object ImsRestarter {
     private fun kickOne(context: Context?, phoneId: Int): String {
         val viaManager = tryUpdateImsServiceConfig(context, phoneId)
         if (viaManager != null) return viaManager
-        return tryResetIms(phoneId)
+        return tryResetIms(context, phoneId)
+    }
+
+    /**
+     * Loads a class through the host process classloader first.
+     *
+     * The module classloader only sees the boot classpath plus the module APK; classes that
+     * live in an apex (`android.telephony.ITelephony` on recent releases) are visible to the
+     * phone app but not to us, which is exactly the `ClassNotFoundException` seen in 1.1.1.
+     */
+    private fun load(context: Context?, name: String): Class<*> {
+        val loaders = ArrayList<ClassLoader>(3)
+        context?.classLoader?.let { loaders.add(it) }
+        loaders.add(javaClass.classLoader)
+        loaders.add(ClassLoader.getSystemClassLoader())
+        var failure: Throwable? = null
+        for (loader in loaders) {
+            try {
+                return Class.forName(name, false, loader)
+            } catch (t: Throwable) {
+                failure = t
+            }
+        }
+        throw failure ?: ClassNotFoundException(name)
     }
 
     private fun tryUpdateImsServiceConfig(context: Context?, phoneId: Int): String? {
         if (context == null) return null
-        val method = try {
-            Class.forName("android.telephony.ImsManager").declaredMethods.firstOrNull {
-                it.name == "updateImsServiceConfig" &&
-                    it.parameterCount == 3 &&
-                    it.parameterTypes[0] == Context::class.java &&
-                    it.parameterTypes[1] == Int::class.javaPrimitiveType &&
-                    it.parameterTypes[2] == Boolean::class.javaPrimitiveType
+        val methods = try {
+            load(context, "android.telephony.ImsManager").methods.filter {
+                it.name == "updateImsServiceConfig"
             }
         } catch (t: Throwable) {
-            null
-        } ?: return null
-        return try {
-            method.isAccessible = true
-            method.invoke(null, context, phoneId, true)
-            "updateImsServiceConfig"
-        } catch (t: Throwable) {
-            Trace.emit(null, Log.WARN, "ims-kick: updateImsServiceConfig failed", t)
-            null
+            return null
         }
+        for (method in methods) {
+            val args: Array<Any?> = when (method.parameterCount) {
+                3 -> if (
+                    method.parameterTypes[0] == Context::class.java &&
+                    method.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[2] == Boolean::class.javaPrimitiveType
+                ) {
+                    arrayOf(context, phoneId, true)
+                } else {
+                    null
+                }
+                2 -> if (
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[1] == Boolean::class.javaPrimitiveType
+                ) {
+                    arrayOf(phoneId, true)
+                } else {
+                    null
+                }
+                else -> null
+            } ?: continue
+            try {
+                method.isAccessible = true
+                method.invoke(null, *args)
+                return "updateImsServiceConfig"
+            } catch (t: Throwable) {
+                Trace.emit(null, Log.DEBUG, "ims-kick: updateImsServiceConfig(${method.parameterCount}) failed", t)
+            }
+        }
+        return null
     }
 
-    private fun tryResetIms(phoneId: Int): String = try {
-        val binder = Class.forName("android.os.ServiceManager")
-            .getMethod("getService", String::class.java)
-            .invoke(null, "phone")
-        val telephony = Class.forName("android.telephony.ITelephony\$Stub")
-            .getMethod("asInterface", IBinder::class.java)
-            .invoke(null, binder)
-        Class.forName("android.telephony.ITelephony")
-            .getMethod("resetIms", Int::class.javaPrimitiveType)
-            .invoke(telephony, phoneId)
-        "resetIms"
-    } catch (t: Throwable) {
-        "unavailable (${t.javaClass.simpleName}: ${t.message})"
+    private fun tryResetIms(context: Context?, phoneId: Int): String {
+        val binder = try {
+            load(context, "android.os.ServiceManager")
+                .getMethod("getService", String::class.java)
+                .invoke(null, "phone")
+        } catch (t: Throwable) {
+            "unavailable (ServiceManager: ${t.javaClass.simpleName})"
+        }
+        if (binder !is IBinder) return binder.toString()
+
+        val interfaces = listOf(
+            "android.telephony.ITelephony",
+            "com.android.internal.telephony.ITelephony",
+        )
+        var last: Throwable? = null
+        for (name in interfaces) {
+            try {
+                val telephony = load(context, "$name\$Stub")
+                    .getMethod("asInterface", IBinder::class.java)
+                    .invoke(null, binder)
+                load(context, name)
+                    .getMethod("resetIms", Int::class.javaPrimitiveType)
+                    .invoke(telephony, phoneId)
+                return "resetIms($name)"
+            } catch (t: Throwable) {
+                last = t
+            }
+        }
+        return "unavailable (${last?.javaClass?.simpleName}: ${last?.message})"
     }
 
     /**
