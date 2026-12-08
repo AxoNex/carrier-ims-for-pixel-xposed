@@ -123,8 +123,8 @@ internal object DiagReporter {
     /**
      * Publishes the latest IMS registration sample for the home screen status line.
      *
-     * Unlike [report] this is state, not history: a sample that arrives before the host
-     * package is known is dropped, because the next poll publishes the newer value anyway.
+     * Kept for the ContentProvider path; the phone process cannot call the provider (its uid
+     * does not own the module package), so [RemoteConfig.publishStatus] is the live channel.
      */
     fun publishState(state: String) {
         val target = authority ?: run {

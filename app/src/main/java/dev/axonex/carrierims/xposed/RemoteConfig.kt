@@ -67,22 +67,26 @@ internal object RemoteConfig {
             val group = module.getRemotePreferences(Remote.GROUP)
             val changeListener =
                 SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                    if (key == Remote.KEY_STATUS_PING) {
-                        onStatusRefresh?.invoke()
-                    } else {
-                        // The snapshot is invalidated either way; only a change the user can
-                        // see (the switch actually flipped) triggers an IMS restart.
-                        val previous = cached
-                        cached = null
-                        if (previous != null && onImsSettingsChanged != null) {
-                            try {
-                                val current = Remote.read(group)
-                                if (ImsRestarter.imsAffectingChanged(previous, current)) {
-                                    onImsSettingsChanged(previous, current)
+                    when {
+                        key == Remote.KEY_STATUS_PING -> onStatusRefresh?.invoke()
+                        // Our own status samples travel through this group as well; they must
+                        // not invalidate the decoded settings snapshot on every poll.
+                        key != null && key.startsWith("status.") -> Unit
+                        else -> {
+                            // The snapshot is invalidated either way; only a change the user can
+                            // see (the switch actually flipped) triggers an IMS restart.
+                            val previous = cached
+                            cached = null
+                            if (previous != null && onImsSettingsChanged != null) {
+                                try {
+                                    val current = Remote.read(group)
+                                    if (ImsRestarter.imsAffectingChanged(previous, current)) {
+                                        onImsSettingsChanged(previous, current)
+                                    }
+                                } catch (t: Throwable) {
+                                    // A half-written bundle must not break the notification path;
+                                    // the next carrier config read decodes it again and retries.
                                 }
-                            } catch (t: Throwable) {
-                                // A half-written bundle must not break the notification path;
-                                // the next carrier config read decodes it again and retries.
                             }
                         }
                     }
@@ -109,6 +113,26 @@ internal object RemoteConfig {
     }
 
     fun isAvailable(): Boolean = available
+
+    /**
+     * Publishes one registration sample for the settings UI.
+     *
+     * The sample travels through the same remote preferences group the settings already use,
+     * because the ContentProvider channel was rejected from this process (the phone uid does
+     * not own the provider authority). The UI polls the group while it is visible.
+     */
+    fun publishStatus(sample: String, time: Long): Boolean {
+        val group = prefs ?: return false
+        return try {
+            group.edit()
+                .putString(Remote.KEY_STATUS_SAMPLE, sample)
+                .putLong(Remote.KEY_STATUS_TIME, time)
+                .apply()
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
 
     /** Detaches from the framework; called on the old generation before a hot reload. */
     fun release() {

@@ -169,11 +169,11 @@ adb logcat -s CarrierImsX
 
 `xposed/ImsMonitor.kt` 在 `com.android.phone` 里每 15 秒采样一次每个活跃订阅的注册状态（启动 4 秒后首采），独立守护线程，只读，不经过 carrier config 读取路径。探测按候选顺序反射 `TelephonyManager.isImsRegistered(subId)` → 无参版本 → `PhoneFactory.getPhone(slot).isImsRegistered()`，命中后记住可用策略，全部失败就如实报 `unknown`。
 
-- **状态显示**：采样结果经诊断 provider 的 `call("status", ...)` 推给 App，首页模块卡显示 `IMS registration: SIM1 registered · updated 08:12`；打开首页时通过远程偏好 `status.ping` 请求一次即时采样，不必等下一个轮询周期。
-- **看门狗（开关 `IMS registration watchdog`，默认开）**：某张卡从「已注册」掉到「未注册」时触发一次重新注册，60 秒内最多一次（复用 `ImsRestarter` 的 kick 入口）；开机首次注册仍交给 provisioning kick，两路不竞争。
+- **状态显示**：采样结果写进同一个远程偏好分组（`status.sample` + `status.time`），首页每 5 秒读取一次并显示 `IMS 注册：SIM1 已注册 · 更新于 08:12`；打开首页时通过 `status.ping` 请求一次即时采样，不必等下一个轮询周期。走远程偏好而不是 ContentProvider，是因为 `com.android.phone` 的 uid 不属于本模块包，provider 调用会被 ActivityManager 以调用方包名不匹配拒绝。
+- **看门狗（开关 `IMS 注册监测`，默认开）**：某张卡从「已注册」掉到「未注册」时触发一次重新注册，60 秒内最多一次（复用 `ImsRestarter` 的 kick 入口）；开机首次注册仍交给 provisioning kick，两路不竞争。
 - 日志形态：`ims-monitor: registration lost on slot(s) 0, asking the IMS stack to register again`；同时写入诊断事件 `ims-monitor`。
 
-**预期时序**：电话进程启动后约 4 秒出现首次采样，之后每 15 秒一次；只有状态变化或打开首页时才会向 App 推送（稳定时界面不会每 15 秒抖动，但时间戳随采样更新）。超过一分钟仍显示「等待首次采样」说明采样结果没有送达 App，先看管理器日志里有没有 `diagnostics sink unavailable`：热重载后旧版本不会重新调用 `DiagReporter.init/host`，新代码已在 `onHotReloaded` 里补上（1.1.0）。
+**预期时序**：电话进程启动后约 4 秒出现首次采样，之后每 15 秒一次；只有状态变化或打开首页时才会写入新样本（稳定时界面不会每 15 秒抖动）。超过一分钟仍显示「等待首次采样」说明注入侧没有样本可写：先确认远程偏好是否已绑定（管理器日志里的 `remote preferences group 'carrier_ims' bound`），再确认 `IMS 注册监测` 开关对应的采样线程是否启动（`ims-monitor started`）。
 
 热重载由框架驱动，模块侧做了三件事：
 

@@ -156,8 +156,10 @@ private fun ModuleCard(store: SettingsStore) {
         // One sample request per visit: the injected side polls on its own afterwards, but a
         // status line that is up to a minute old would look wrong on a fresh open.
         store.requestImsStatusRefresh()
+        store.loadImsStatus()
         while (true) {
             store.refreshFramework()
+            store.loadImsStatus()
             delay(5_000)
         }
     }
