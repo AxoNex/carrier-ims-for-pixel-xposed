@@ -226,7 +226,7 @@ adb logcat -s CarrierImsX
 
 ## CI 与发布
 
-仓库自带三个 GitHub Actions 工作流（`.github/workflows/`）：
+仓库自带三个 GitHub Actions 工作流（`.github/workflows/`）。SDK 使用托管 runner 自带的 Android SDK（通过 `cmdline-tools` 里的 `sdkmanager` 补装 `android-37.0`/`android-37.2`/`build-tools;37.0.0`），不使用第三方 SDK action——当前 SDK 仓库已移除它依赖的 `tools` 包。
 
 | 工作流 | 触发 | 产物 |
 | --- | --- | --- |
