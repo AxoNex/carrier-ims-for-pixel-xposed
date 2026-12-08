@@ -110,7 +110,7 @@ $env:GRADLE_USER_HOME = "<workspace>/.build-env/gradle-home"
 
 构建工具链：AGP 9.4.0 + Gradle 9.7.1 + JDK 21，`compileSdk = 37` 且 `compileSdkMinor = 2`——miuix 带入的 Compose 1.13 在 AAR metadata 里硬性要求 compileSdk 37.2，低于此值 `checkDebugAarMetadata` 会直接失败，因此不能用 AGP 8.x。
 
-每次改动都要同时提升 `app/build.gradle.kts` 里的 `versionCode` 与 `versionName`（前者 +1，后者末位 +1）再重新构建：管理器里加载的可能是旧包，版本号是判断"设备上跑的是不是我刚构建的那一版"的唯一依据。
+代码改完直接提交即可，**不要求**每次改动都提升版本号或立刻构建 APK。需要交付 APK、发版或要区分设备上装的是哪一版时，再同时提升 `app/build.gradle.kts` 里的 `versionCode` 与 `versionName`（前者 +1，后者末位 +1）并构建；版本号是判断"设备上跑的是不是我刚构建的那一版"的唯一依据。
 
 构建完成后应确认 Xposed 描述符确实进了 APK：
 
@@ -220,9 +220,11 @@ adb logcat -s CarrierImsX
 
 ## 版本号
 
-每次改动都必须提升 `versionCode` 与 `versionName`（`app/build.gradle.kts`：前者 +1，后者末位 +1），并把版本号写进提交说明。管理器的"模块版本"、状态卡与诊断信息都以这两个字段为准，同一版本号对应多份行为不同的 APK 会让问题定位失效。
+同一个 `versionCode` / `versionName` 允许对应多次提交：日常改代码只提交，不需要提升版本号，也不需要每次构建 APK。
 
-`app/build.gradle.kts` 里的 `checkVersionBumped` 任务在构建前校验：工作区相对 HEAD 有改动、但版本号没提升时直接失败（干净工作区跳过），把这条规则从"人工纪律"变成构建约束。它调用 `git` 时带 5 秒超时：受限沙箱里子进程可能被卡住，此时任务打印 `git ... timed out, skipping` 后放行，规则改由 CI 兜底。
+在**发版**（打 `v*` tag）或需要交付/区分特定 APK 时，再提升 `versionCode`（+1）与 `versionName`（末位 +1，格式 `X.Y.Z`），把版本号写进提交说明并同步更新 tag。管理器的"模块版本"、状态卡与诊断信息都以这两个字段为准；`release.yml` 会校验 tag 与 `versionName` 一致，`canary.yml` 会把版本号写进产物文件名。
+
+构建不再做版本号门禁（原 `checkVersionBumped` 任务已移除），版本纪律只由发版流程和 CI 校验承担。
 
 ## CI 与发布
 
@@ -262,7 +264,7 @@ scripts\init-signing-keys.cmd
 
 **备选：Actions → `Init Signing Keys`**（`mode=generate`）。CI 生成随机口令并直接写入 secrets，口令不会被打印，但也无法再取回；如果之后需要本地签名，只能重新生成密钥（已安装的 APK 将无法升级）。`mode=validate` 用来校验现有四个 secret 能否正确解码并签名，不修改任何内容。
 
-密钥共四个：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。工作流通过环境变量 `CARRIER_IMS_KEYSTORE` / `CARRIER_IMS_KEYSTORE_PASSWORD` / `CARRIER_IMS_KEY_ALIAS` / `CARRIER_IMS_KEY_PASSWORD` 消费它们；`app/build.gradle.kts` 在没有 `keystore.properties` 时读环境变量，因此 CI 不需要把密钥写进工作区（避免触发 `checkVersionBumped` 的"工作区有改动"判定）。
+密钥共四个：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。工作流通过环境变量 `CARRIER_IMS_KEYSTORE` / `CARRIER_IMS_KEYSTORE_PASSWORD` / `CARRIER_IMS_KEY_ALIAS` / `CARRIER_IMS_KEY_PASSWORD` 消费它们；`app/build.gradle.kts` 在没有 `keystore.properties` 时读环境变量，因此 CI 不需要把密钥写进工作区。
 
 ### 密钥安全约束
 

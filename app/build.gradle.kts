@@ -1,5 +1,4 @@
 import java.util.Properties
-import java.util.concurrent.TimeUnit
 
 plugins {
     alias(libs.plugins.android.application)
@@ -39,9 +38,8 @@ android {
         applicationId = "dev.axonex.carrierims"
         minSdk = 26
         targetSdk = 37
-        // Bump both numbers with every change: installed builds are told apart by
-        // this pair, and a stale APK is what makes hook reports impossible to trust.
-        // checkVersionBumped enforces this against HEAD.
+        // Bumped only when an APK has to be told apart (a release, or a build the
+        // user asks for). Day-to-day commits intentionally keep the same pair.
         versionCode = 20
         versionName = "1.1.9"
     }
@@ -99,67 +97,6 @@ android {
         checkReleaseBuilds = false
     }
 }
-
-// The project rule is "bump versionCode and versionName with every change". This task
-// fails a build whose working tree differs from HEAD but kept the HEAD version numbers,
-// so a forgotten bump cannot slip into a commit unnoticed. It is a no-op on a clean tree.
-val checkVersionBumped = tasks.register("checkVersionBumped") {
-    group = "verification"
-    description = "Fails when the working tree changed without raising versionCode/versionName."
-    doLast {
-        fun git(vararg args: String): String? = try {
-            val process = ProcessBuilder("git", *args)
-                .directory(rootProject.projectDir)
-                .redirectErrorStream(true)
-                .start()
-            // Git is only a convenience here: a hostile sandbox can leave the child blocked on
-            // its pipes forever, which used to hang the whole build inside this task.
-            if (!process.waitFor(5, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                logger.lifecycle("checkVersionBumped: git ${args.first()} timed out, skipping")
-                null
-            } else {
-                process.inputStream.bufferedReader().use { it.readText() }
-            }
-        } catch (t: Throwable) {
-            null
-        }
-
-        val dirty = git("status", "--porcelain")
-        if (dirty == null) {
-            logger.lifecycle("checkVersionBumped: git unavailable, skipping")
-            return@doLast
-        }
-        if (dirty.isBlank()) return@doLast // nothing changed since HEAD
-
-        val current = file("build.gradle.kts").readText()
-        val head = git("show", "HEAD:app/build.gradle.kts")
-        if (head.isNullOrBlank()) {
-            logger.lifecycle("checkVersionBumped: no committed baseline, skipping")
-            return@doLast
-        }
-        val code = Regex("""versionCode\s*=\s*(\d+)""")
-        val name = Regex("""versionName\s*=\s*"([^"]+)"""")
-        val currentCode = code.find(current)?.groupValues?.get(1)?.toInt()
-            ?: throw GradleException("checkVersionBumped: versionCode missing in app/build.gradle.kts")
-        val currentName = name.find(current)?.groupValues?.get(1)
-            ?: throw GradleException("checkVersionBumped: versionName missing in app/build.gradle.kts")
-        val headCode = code.find(head)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val headName = name.find(head)?.groupValues?.get(1)
-        if (currentCode <= headCode) {
-            throw GradleException(
-                "checkVersionBumped: versionCode $currentCode must be greater than HEAD's $headCode"
-            )
-        }
-        if (headName != null && currentName == headName) {
-            throw GradleException(
-                "checkVersionBumped: versionName '$currentName' must differ from HEAD's '$headName'"
-            )
-        }
-    }
-}
-
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(checkVersionBumped) }
 
 dependencies {
     compileOnly(libs.libxposed.api)
