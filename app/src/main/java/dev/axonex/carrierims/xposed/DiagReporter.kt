@@ -127,7 +127,10 @@ internal object DiagReporter {
      * package is known is dropped, because the next poll publishes the newer value anyway.
      */
     fun publishState(state: String) {
-        val target = authority ?: return
+        val target = authority ?: run {
+            logFailure(null)
+            return
+        }
         executor.execute {
             val context = clientContext() ?: return@execute
             val extras = Bundle().apply {
@@ -151,14 +154,19 @@ internal object DiagReporter {
 
     /** Context of the host package, or null when it is not known yet / cannot be created. */
     private fun clientContext(): Context? {
-        if (hostPackage.isEmpty()) return null
+        val host = if (hostPackage.isNotEmpty()) hostPackage else processName.substringBefore(':')
+        if (host.isEmpty() || !host.contains('.')) {
+            // `system_server` and friends have no package context to create; nothing to do.
+            logFailure(null)
+            return null
+        }
         val base = ContextHolder.obtain(null)
         if (base == null) {
             logFailure(null)
             return null
         }
         return try {
-            base.createPackageContext(hostPackage, Context.CONTEXT_IGNORE_SECURITY)
+            base.createPackageContext(host, Context.CONTEXT_IGNORE_SECURITY)
         } catch (t: Throwable) {
             logFailure(t)
             null

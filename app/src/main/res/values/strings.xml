@@ -69,6 +69,7 @@
     <string name="module_error">Last error: %1$s</string>
     <string name="module_version">Version %1$s</string>
     <string name="module_ims_unknown">IMS registration: waiting for the first sample</string>
+    <string name="module_ims_no_sim">IMS registration: no active SIM</string>
     <string name="module_ims_state">IMS registration: %1$s · %2$s</string>
     <string name="ims_slot_registered">SIM%1$d registered</string>
     <string name="ims_slot_deregistered">SIM%1$d not registered</string>

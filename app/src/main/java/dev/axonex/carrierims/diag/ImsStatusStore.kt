@@ -26,9 +26,9 @@ class ImsStatusStore private constructor(context: Context) {
     val status: StateFlow<ImsStatus?> = _status.asStateFlow()
 
     fun publish(state: String, time: Long) {
-        val slots = parse(state)
-        if (slots.isEmpty()) return
-        val value = ImsStatus(time, slots)
+        // An empty state is meaningful: the monitor samples and finds no active subscription,
+        // which is different from "no sample yet".
+        val value = ImsStatus(time, parse(state))
         if (value == _status.value) return
         _status.value = value
         prefs.edit().putLong(KEY_TIME, time).putString(KEY_STATE, state).apply()
@@ -40,9 +40,7 @@ class ImsStatusStore private constructor(context: Context) {
 
     private fun load(): ImsStatus? {
         val raw = prefs.getString(KEY_STATE, null) ?: return null
-        val slots = parse(raw)
-        if (slots.isEmpty()) return null
-        return ImsStatus(prefs.getLong(KEY_TIME, 0L), slots)
+        return ImsStatus(prefs.getLong(KEY_TIME, 0L), parse(raw))
     }
 
     /** `slot:state;slot:state`, produced by the injected monitor. */

@@ -59,6 +59,11 @@ class CarrierImsModule : XposedModule() {
             ImsMonitor.refreshNow("ui")
         }
         DiagReporter.init(this, processName)
+        // `onHotReloaded` rebuilds this object without replaying the package callbacks, so the
+        // reporter must also learn its host package here - otherwise every status sample after
+        // a hot reload is dropped and the card keeps saying "waiting for the first sample".
+        val diagnosticsPackage = processName.substringBefore(':')
+        if (diagnosticsPackage.contains('.')) DiagReporter.host(diagnosticsPackage)
         if (processName == PHONE_PACKAGE) {
             ImsMonitor.start(this)
         }
@@ -166,6 +171,14 @@ class CarrierImsModule : XposedModule() {
      */
     override fun onHotReloaded(param: HotReloadedParam) {
         processName = param.processName.orEmpty()
+        ContextHolder.obtain(null)
+        // The framework creates a fresh module instance for the new code and only replays
+        // `onHotReloaded`, so the diagnostics reporter starts from an empty state here. Without
+        // these two calls the reporter has no authority and no host package, which makes every
+        // `publishState` a silent no-op until the device is rebooted.
+        DiagReporter.init(this, processName)
+        val diagnosticsPackage = processName.substringBefore(':')
+        if (diagnosticsPackage.contains('.')) DiagReporter.host(diagnosticsPackage)
         val onImsSettingsChanged: ((CarrierSettings, CarrierSettings) -> Unit)? =
             if (processName == PHONE_PACKAGE) { _, _ ->
                 ImsRestarter.onImsSettingsChanged(this)

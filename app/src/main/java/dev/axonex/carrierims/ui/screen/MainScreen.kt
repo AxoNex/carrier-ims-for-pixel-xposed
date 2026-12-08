@@ -231,8 +231,11 @@ private fun ModuleCard(store: SettingsStore) {
 /** "IMS registration: SIM1 registered · updated 08:12" or the waiting hint. */
 @Composable
 private fun imsSummary(status: ImsStatus?): String {
-    if (status == null || status.slots.isEmpty()) {
+    if (status == null) {
         return stringResource(R.string.module_ims_unknown)
+    }
+    if (status.slots.isEmpty()) {
+        return stringResource(R.string.module_ims_no_sim)
     }
     val slots = status.slots.sortedBy { it.slot }.map { slot ->
         stringResource(

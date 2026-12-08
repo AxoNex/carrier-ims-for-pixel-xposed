@@ -69,6 +69,7 @@
     <string name="module_error">最近错误：%1$s</string>
     <string name="module_version">版本 %1$s</string>
     <string name="module_ims_unknown">IMS 注册：等待首次采样</string>
+    <string name="module_ims_no_sim">IMS 注册：无活跃 SIM</string>
     <string name="module_ims_state">IMS 注册：%1$s · %2$s</string>
     <string name="ims_slot_registered">SIM%1$d 已注册</string>
     <string name="ims_slot_deregistered">SIM%1$d 未注册</string>

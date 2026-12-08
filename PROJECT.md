@@ -173,6 +173,8 @@ adb logcat -s CarrierImsX
 - **看门狗（开关 `IMS registration watchdog`，默认开）**：某张卡从「已注册」掉到「未注册」时触发一次重新注册，60 秒内最多一次（复用 `ImsRestarter` 的 kick 入口）；开机首次注册仍交给 provisioning kick，两路不竞争。
 - 日志形态：`ims-monitor: registration lost on slot(s) 0, asking the IMS stack to register again`；同时写入诊断事件 `ims-monitor`。
 
+**预期时序**：电话进程启动后约 4 秒出现首次采样，之后每 15 秒一次；只有状态变化或打开首页时才会向 App 推送（稳定时界面不会每 15 秒抖动，但时间戳随采样更新）。超过一分钟仍显示「等待首次采样」说明采样结果没有送达 App，先看管理器日志里有没有 `diagnostics sink unavailable`：热重载后旧版本不会重新调用 `DiagReporter.init/host`，新代码已在 `onHotReloaded` 里补上（1.1.0）。
+
 热重载由框架驱动，模块侧做了三件事：
 
 1. `module.prop` 里 `autoHotReload=true`（API 102 起支持），App 升级时框架自动触发，也可以用管理器的"重载"或 `XposedService.hotReloadModule(target, extras, callback)` 手动触发；
