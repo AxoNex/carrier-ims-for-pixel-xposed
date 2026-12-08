@@ -8,7 +8,7 @@ name: Init Signing Keys
 # * 临时 keystore 在运行结束时 shred，不上传 artifact；
 # * secret 写入后不可读，因此 CI 永远无法回显口令。
 #
-# 推荐做法（见 README）：在本地生成 keystore，直接到 Settings → Secrets 提交，
+# 推荐做法（见 PROJECT.md）：在本地生成 keystore，直接到 Settings → Secrets 提交，
 # 密钥完全不经过 Actions。generate 模式把 secrets_token 作为输入，
 # 而 workflow_dispatch 的输入会保留在运行事件中——除非仓库为私有且运行后
 # 立即删除运行记录，否则不要使用它提交密钥。
