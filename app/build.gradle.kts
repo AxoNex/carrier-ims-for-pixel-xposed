@@ -28,20 +28,20 @@ if (!hasReleaseKey) {
 }
 
 android {
-    namespace = "dev.axonex.carrierims"
+    namespace = "io.github.axonex.carrierims"
     compileSdk = 37
     // compose 1.13 (pulled in by miuix) declares minCompileSdk 37.2 in its AAR metadata.
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "dev.axonex.carrierims"
+        applicationId = "io.github.axonex.carrierims"
         minSdk = 26
         targetSdk = 37
         // Bumped only when an APK has to be told apart (a release, or a build the
         // user asks for). Day-to-day commits intentionally keep the same pair.
-        versionCode = 20
-        versionName = "1.1.9"
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     signingConfigs {

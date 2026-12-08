@@ -29,7 +29,7 @@ App 进程（模块 APK）                     被注入进程（com.android.pho
 
 ### 2.1 注入入口与 hook 点
 
-1. 入口类 `dev.axonex.carrierims.xposed.CarrierImsModule` 由 `META-INF/xposed/java_init.list` 声明。
+1. 入口类 `io.github.axonex.carrierims.xposed.CarrierImsModule` 由 `META-INF/xposed/java_init.list` 声明。
 2. hook 在 **`onPackageLoaded`**（目标应用 `Application.onCreate()` 之前）按包名安装，`onPackageReady` 只作为老框架的兜底：
    - `com.android.phone`：只 hook `CarrierConfigLoader.getConfigForSubIdWithFeature` 一个方法（`getConfigForSubId` 与 `getConfigSubsetForSubIdWithFeature` 都委托给它），优先级 `PRIORITY_HIGHEST`，异常模式 `PROTECTIVE`。放早的原因：`PhoneApp.onCreate()` 会在启动时决定 VoLTE/VoNR 是否可用、IMS 栈会读一次配置；等 `onPackageReady` 再装，IMS 那次判定已经用旧值做完了。
    - `com.android.networkstack`（Pixel 上是 GMS 变体 `com.google.android.networkstack`）：`com.android.server.connectivity.NetworkMonitor$Dependencies.getSetting(Context, String, String)`、`Settings.Global.getString` / `getStringForUser`、`ConnectivitySettingsManager.getCaptivePortalHttpUrl`。AOSP 14–17 的探测 URL 就是在 NetworkStack 进程里由 `NetworkMonitor` 构造时经 `Dependencies.getSetting` 读出来的，system_server 只在外层 `ConnectivityManager.getCaptivePortalServerUrl()` 时读一次；system_server 里也装同一套 hook 作为兜底（覆盖 legacy 调用与直接读 `Settings.Global` 的 OEM 分支）。
@@ -93,7 +93,7 @@ App 进程（模块 APK）                     被注入进程（com.android.pho
 
 管理器里能看到的日志只有模块生命周期那几行（`loaded into ...`、`package loaded ...`），
 真正关键的那条——「一份被覆写的配置交还给了调用方」——写不进管理器日志页，也不一定能在
-`adb logcat` 里读到。所以注入进程会把事件以广播（action `dev.axonex.carrierims.DIAG`）发给 App，
+`adb logcat` 里读到。所以注入进程会把事件以广播（action `io.github.axonex.carrierims.DIAG`）发给 App，
 由 App 内部记录（带 token 校验）；广播只在 App 进程存活时送达，因此重启早期的少数事件可能缺失。
 
 | 事件 | 含义 |
@@ -311,7 +311,7 @@ Canary 不需要 secret 之外的任何配置，但也**必须**配置好四个 
 .
 ├── LICENSE
 ├── PROJECT.md
-├── app/src/main/java/dev/axonex/carrierims/
+├── app/src/main/java/io/github/axonex/carrierims/
 │   ├── CarrierImsApplication.kt   # 注册 XposedServiceHelper 监听、绑定 SettingsStore
 │   ├── settings/                  # 配置模型、远程偏好映射、SharedPreferences 镜像、阈值
 │   ├── ui/                        # miuix 界面（主题、主页、阈值页）
