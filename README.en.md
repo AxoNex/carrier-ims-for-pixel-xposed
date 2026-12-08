@@ -3,7 +3,7 @@
   <h1>Carrier IMS for Pixel (Xposed)</h1>
   <p>For Pixel devices running Android 16+, this module intercepts Pixel carrier configuration reads via Xposed, enables VoLTE/VoNR/VoWiFi/5G and supplementary services with one tap, and automatically maintains IMS registration</p>
 
-  [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/AxoNex/carrier-ims-for-pixel-xposed/ci.yml)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/actions)
+  [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/AxoNex/carrier-ims-for-pixel-xposed/canary.yml)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/actions/workflows/canary.yml)
   [![Release](https://img.shields.io/github/v/release/AxoNex/carrier-ims-for-pixel-xposed)](https://github.com/AxoNex/carrier-ims-for-pixel-xposed/releases)
   [![License](https://img.shields.io/github/license/AxoNex/carrier-ims-for-pixel-xposed)](LICENSE)
   ![Platform](https://img.shields.io/badge/Platform-Android_16+-yellow)
