@@ -36,7 +36,7 @@ jobs:
       - name: Install SDK packages
         run: |
           yes | sdkmanager --licenses > /dev/null
-          sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "platform-tools" > /dev/null
+          sdkmanager --install "platforms;android-37.0" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools" > /dev/null
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -90,16 +90,16 @@ jobs:
             echo ""
             git log "$RANGE" --no-merges --pretty=format:'- %s (`%h`)'
             echo ""
-            echo "## 安装包"
+            echo "## 安装�?
             echo ""
-            echo "| 项目 | 值 |"
+            echo "| 项目 | �?|"
             echo "| --- | --- |"
             echo "| 版本 | \`${VERSION} (${CODE})\` |"
             echo "| 提交 | \`$(git rev-parse --short HEAD)\` |"
             echo "| SHA-256 | \`${SHA}\` |"
-            echo "| 签名 | release keystore（与 canary 相同） |"
+            echo "| 签名 | release keystore（与 canary 相同�?|"
             echo ""
-            echo "要求：Android 17（API 37），Xposed 框架支持 libxposed API 102（Vector 2.2+ 等），作用域 \`com.android.phone\` / \`com.android.networkstack\`。"
+            echo "要求：Android 17（API 37），Xposed 框架支持 libxposed API 102（Vector 2.2+ 等），作用域 \`com.android.phone\` / \`com.android.networkstack\`�?
           } > release-notes.md
 
       - name: Create GitHub release

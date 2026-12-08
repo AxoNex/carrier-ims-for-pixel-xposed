@@ -37,7 +37,7 @@ jobs:
       - name: Install SDK packages
         run: |
           yes | sdkmanager --licenses > /dev/null
-          sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "platform-tools" > /dev/null
+          sdkmanager --install "platforms;android-37.0" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools" > /dev/null
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -73,7 +73,7 @@ jobs:
           {
             echo "## Canary 构建"
             echo ""
-            echo "| 项目 | 值 |"
+            echo "| 项目 | �?|"
             echo "| --- | --- |"
             echo "| 版本 | \`${VERSION} (${CODE})\` |"
             echo "| 提交 | \`${SHORT}\` |"
